@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Subtitles</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: system-ui, "Segoe UI", Ubuntu, sans-serif; }
+  #lines { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 10px; padding: 12px; }
+  .line { max-width: 96%; background: rgba(10, 12, 16, .82); border-radius: 18px; padding: 12px 22px; text-align: center; transition: opacity 1s; }
+  .line .t { color: #fff; font-size: 40px; line-height: 1.2; font-weight: 600; }
+  .line .o { color: #aab3c2; font-size: 24px; margin-top: 4px; }
+  .line.old { opacity: 0; }
+
+  /* closed captions, styled like video subtitles: plain text, each line on its own see-through strip.
+     The colour and both transparencies are settings (--cc-text, --cc-bg), set from subtitles.js. */
+  #cc { position: absolute; left: 0; right: 0; bottom: 0; display: none; flex-direction: column; justify-content: flex-end; align-items: center; padding: 0 12px 12px; }
+  body.cc #cc { display: flex; }
+  body.cc #lines { display: none; }
+  #ccbox { display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
+  .cl { font-size: 38px; line-height: 1.25; font-weight: 500; transition: opacity .8s; }
+  .cl .t, .cl .o { color: var(--cc-text, #fff); background: var(--cc-bg, rgba(8, 8, 8, .75)); padding: 0 10px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .cl .o { display: table; font-size: 26px; opacity: .8; }
+  .cl.old { opacity: 0; }
+
+  /* a short notice when a key bind changes something ("Mic off") */
+  #notice { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.86); color: #ffd84a; font-size: 30px; font-weight: 600; padding: 6px 20px; border-radius: 10px; opacity: 0; transition: opacity .3s; z-index: 5; white-space: nowrap; }
+  #notice.show { opacity: 1; }
+
+  /* wrist panel: an always-visible card */
+  #wrist { position: absolute; inset: 0; background: rgba(16, 18, 24, .92); border: 3px solid #2f3542; border-radius: 28px;
+    display: none; flex-direction: column; padding: 18px 26px; box-sizing: border-box; color: #e7e9ee; }
+  body.wrist #wrist { display: flex; }
+  body.wrist #lines { display: none; }
+  .head { display: flex; align-items: center; gap: 18px; font-size: 30px; font-weight: 700; padding-bottom: 10px; border-bottom: 2px solid #2b2f39; }
+  .head .name { flex: 1; }
+  .chip { font-size: 24px; font-weight: 600; padding: 4px 14px; border-radius: 99px; background: #262a33; color: #8d93a1; }
+  .chip.on { background: #173a2b; color: #9ff0c8; }
+  .chip.talk { background: #1d3448; color: #a8d8ff; }
+  #wlines { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; overflow: hidden; padding-top: 8px; }
+  .w { font-size: 30px; line-height: 1.25; }
+  .w .who { color: #8d93a1; font-size: 22px; font-weight: 600; margin-right: 10px; }
+  .w.mine .t { color: #a8d8ff; }
+  .w .o { color: #8d93a1; font-size: 22px; }
+  .empty { color: #8d93a1; font-size: 26px; text-align: center; margin: auto 0; }
+</style>
+</head>
+<body>
+<div id="notice"></div>
+<div id="lines"></div>
+<div id="cc"><div id="ccbox"></div></div>
+<div id="wrist">
+  <div class="head"><span class="name">My Toolbox</span><span class="chip" id="c-mic">🎙 Mic</span><span class="chip" id="c-listen">👂 Listening</span></div>
+  <div id="wlines"><div class="empty">Say something, or turn on Listening to see others here.</div></div>
+</div>
+<script src="subtitles.js"></script>
+</body>
+</html>

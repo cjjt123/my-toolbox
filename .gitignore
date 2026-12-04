@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-public/
+src/renderer/vendor/
+src/renderer/models/
+
+# private build setting (never in the source)
+build/report-webhook.txt
+mods/*/build/
+mods/*/dist/

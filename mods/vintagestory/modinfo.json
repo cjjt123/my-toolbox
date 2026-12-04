@@ -1,0 +1,14 @@
+{
+  "type": "code",
+  "modid": "mytoolboxlink",
+  "name": "My Toolbox Link",
+  "version": "1.0.0",
+  "description": "Connects Vintage Story to My Toolbox (speech-to-text and translation). What you say goes straight into the chat without key presses. Client-side only: works on any server.",
+  "authors": [ "My Toolbox" ],
+  "side": "Client",
+  "requiredOnClient": false,
+  "requiredOnServer": false,
+  "dependencies": {
+    "game": "1.22.0"
+  }
+}

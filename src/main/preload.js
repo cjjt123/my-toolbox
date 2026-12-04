@@ -1,0 +1,42 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+const on = ch => cb => { const f = (_e, d) => cb(d); ipcRenderer.on(ch, f); return () => ipcRenderer.removeListener(ch, f); };
+
+contextBridge.exposeInMainWorld('toolbox', {
+  platform: process.platform,
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: patch => ipcRenderer.invoke('settings:set', patch),
+  getState: () => ipcRenderer.invoke('state:get'),
+  refreshOllama: () => ipcRenderer.invoke('ollama:refresh'),
+  testChatbox: () => ipcRenderer.invoke('chatbox:test'),
+  placeSubtitlesHere: () => ipcRenderer.invoke('subtitles:place-here'),
+  setTranslatorKey: (engine, key) => ipcRenderer.invoke('translator:set-key', { engine, key }),
+  clearFeed: () => ipcRenderer.invoke('feed:clear'),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  onTestAudio: on('test:audio'),
+  onMt: on('mt:run'),
+  onM2m: on('m2m:run'),
+  watchStats: on => ipcRenderer.invoke('stats:watch', on),
+  statsReport: () => ipcRenderer.invoke('stats:report'),
+  sendReport: () => ipcRenderer.invoke('stats:send'),
+  saveReport: () => ipcRenderer.invoke('stats:save'),
+  openDiscord: () => ipcRenderer.invoke('discord:open'),
+  openLicenses: () => ipcRenderer.invoke('licenses:open'),
+  onSettings: on('settings'), onState: on('state'), onFeed: on('feed'), onLevels: on('levels'), onTalking: on('talking'), onCaption: on('caption'), onUpdate: on('update'), onStats: on('stats'), onNotice: on('notice'), onOthersPcm: on('others:pcm'),
+  listenPrograms: () => ipcRenderer.invoke('listen:programs'),
+  vrbindsInfo: () => ipcRenderer.invoke('vrbinds:info'),
+  makeBorderless: () => ipcRenderer.invoke('listen:borderless'),
+  fixFso: () => ipcRenderer.invoke('fso:fix'),
+  ingameAnswer: yes => ipcRenderer.invoke('ingame:answer', yes),
+  ingameForget: key => ipcRenderer.invoke('ingame:forget', key),
+  asr: { run: job => ipcRenderer.invoke('asr:run', job) },
+  engine: {
+    status: s => ipcRenderer.send('engine:status', s),
+    levels: l => ipcRenderer.send('engine:levels', l),
+    speechStart: src => ipcRenderer.send('engine:speechStart', src),
+    result: r => ipcRenderer.send('engine:result', r),
+    mtDone: r => ipcRenderer.send('engine:mtDone', r),
+    m2mDone: r => ipcRenderer.send('engine:m2mDone', r),
+  },
+});

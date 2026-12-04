@@ -1,0 +1,167 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>My Toolbox</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="menuwrap">
+    <button id="menu-btn" class="brand" aria-haspopup="true">My Toolbox <span class="caret">▾</span></button>
+    <nav id="menu" class="tabs" hidden><button data-tab="main" class="sel">Speech-to-Text</button><button data-tab="binds">Key binds</button><button data-tab="stats">Stats</button><button data-tab="sleep">Sleep mode</button></nav>
+  </div>
+  <div class="quick">
+    <button class="toggle" data-key="sleep.afk" data-on="💤 Sleep mode on" data-off="💤 Sleep mode off" data-tip="Sleep mode: puts your PC to sleep once you’ve been away for a while — no keyboard, mouse or controller and, in VR, the headset not moving. Set how long in the Sleep mode tab."></button>
+    <button id="mic-ignore" class="iconbtn" data-show="sleep.afk"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/><path class="slash" d="M3.5 3.5l17 17"/></svg></button>
+    <div class="timerwrap" data-show="sleep.afk">
+      <button id="timer-btn" class="iconbtn" title="Sleep timer"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="14" r="8"/><path d="M12 14V10M9.5 2.5h5M12 2.5V6M18.5 6.5l1.5-1.5"/></svg></button>
+      <div id="timer-menu" class="dropmenu" hidden><div class="dropnote" id="timer-note"></div></div>
+    </div>
+    <span class="gamma" data-show="sleep.afk" title="Gamma: darker for bright worlds — your screen and, in VR, your headset. Goes back to normal when Sleep mode is off or My Toolbox closes.">☀ <input type="range" min="0.3" max="1" step="0.05" data-key="display.gamma"> <b id="gamma-val"></b></span>
+  </div>
+  <div class="spacer"></div>
+  <button id="update" class="update" hidden></button>
+</header>
+
+<main id="tab-main">
+  <section class="col">
+    <div class="card">
+      <h2>My voice</h2>
+      <div class="row">
+        <button class="toggle big" data-key="mic.enabled" data-on="🎙 Mic on · sending to chatbox" data-off="🎙 Mic off"></button>
+      </div>
+      <div class="meter"><i id="lvl-mic"></i><b id="talk-mic"></b></div>
+      <label>Microphone <span class="pick" data-key="mic.device" data-list="mics"></span></label>
+      <label>I speak <span class="pick" data-key="mic.language" data-list="langsAuto"></span></label>
+      <label>Selected: <span class="pick" data-key="chatbox.to" data-list="chatTargets"></span></label>
+      <div class="hint" id="game-link" hidden></div>
+      <label>Type into the game’s own chat <button class="toggle" data-key="chatbox.typeIn" data-on="On" data-off="Off"></button></label>
+      <div data-show="chatbox.typeIn">
+        <label>Game’s chat key <span class="pick" data-key="chatbox.chatKey" data-list="chatKeys"></span></label>
+      </div>
+      <label>Translate my chatbox <button class="toggle" data-key="chatbox.translate" data-on="On" data-off="Off"></button></label>
+      <label data-show="chatbox.translate">into <span class="pick" data-key="chatbox.target" data-list="langs"></span></label>
+      <label>Mic sensitivity <input type="range" min="0" max="1" step="0.05" data-key="mic.sensitivity"></label>
+      <div class="row">
+        <button id="test-chatbox">Send test message</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Others → translated subtitles</h2>
+      <div class="row">
+        <button class="toggle big" data-key="listen.enabled" data-on="👂 Listening" data-off="👂 Not listening"></button>
+      </div>
+      <div class="meter"><i id="lvl-others"></i><b id="talk-others"></b></div>
+      <label id="source-row">Hear others from <span class="pick" data-key="listen.source" data-list="sources"></span></label>
+      <div class="hint" id="route-hint" hidden></div>
+      <div class="error" id="fs-warn" hidden>The game is in exclusive fullscreen, which hides every other window, the caption bar too. Either turn on “Captions in games through RivaTuner” below (captions drawn inside the game), or switch the game to windowed mode in its video settings and click “Make the game borderless” below.</div>
+      <div class="cablebox" id="fso-box" hidden><div id="fso-text"></div><div class="row" id="fso-row"><button id="fso-fix">Turn fullscreen optimizations back on</button><span class="hint">Then restart the game.</span></div></div>
+      <div class="row" id="borderless-row" hidden><button id="make-borderless">⛶ Make the game borderless</button><span class="hint" id="borderless-hint">For old games without a borderless option: the game’s window fills the screen with no border, and the caption bar can show over it. Set the game to windowed mode first, at your screen’s resolution. Only the window changes, nothing inside the game.</span></div>
+      <label>Translate into <span class="pick" data-key="listen.target" data-list="langs"></span></label>
+      <label id="mode-row">Subtitles panel <span class="pick" data-key="subtitles.mode" data-list="modes"></span></label>
+      <label>Size <span class="pick" data-key="subtitles.size" data-list="sizes"></span></label>
+      <label data-show-wrist>Only show when I turn it toward me <button class="toggle" data-key="subtitles.faceOnly" data-on="On" data-off="Off"></button></label>
+      <label data-show-wrist>Around my wrist <input type="range" min="-180" max="180" step="15" data-key="subtitles.around"></label>
+      <label data-show-wrist>Toward my elbow <input type="range" min="0" max="0.3" step="0.01" data-key="subtitles.along"></label>
+      <label data-show-wrist>Out from my wrist <input type="range" min="-0.04" max="0.15" step="0.01" data-key="subtitles.lift"></label>
+      <label data-show-wrist>Lean <input type="range" min="-100" max="40" step="5" data-key="subtitles.tilt"></label>
+      <div class="row" data-show-wrist>
+        <button id="wrist-palm">✋ Palm side</button>
+        <button id="wrist-watch">⌚ Like a watch</button>
+        <span class="hint">Move the sliders while you look at it in VR: it updates live.</span>
+      </div>
+      <div class="hint" data-show-cc>Captions low in your view, like a video’s subtitles: words appear while they’re still talking and settle into the full translation when they pause.</div>
+      <div class="row" id="place-row">
+        <button id="place-here">📌 Pin panel in front of me</button>
+        <span class="hint">Stand by the person you're talking to and pin it there. It stays put in your playspace.</span>
+      </div>
+      <label id="cc-color-row">Caption text colour <span class="swatches" id="cc-color"><button data-c="#ffffff" title="White" style="background:#ffffff"></button><button data-c="#ff3b30" title="Red" style="background:#ff3b30"></button><button data-c="#ffd60a" title="Yellow" style="background:#ffd60a"></button><button data-c="#3d8bff" title="Blue" style="background:#3d8bff"></button></span></label>
+      <label>Caption text opacity <input type="range" min="0" max="1" step="0.05" data-key="subtitles.textAlpha"></label>
+      <label data-tip="Left is see-through, right is solid. F4 turns the captions on and off (change it under Key binds).">Caption background opacity <input type="range" min="0" max="1" step="0.05" data-key="subtitles.bgAlpha"></label>
+      <label id="rtss-row">Captions in games through RivaTuner <button class="toggle" data-key="subtitles.rtss" data-on="On" data-off="Off"></button></label>
+      <div class="hint" id="rtss-hint"></div>
+      <label id="ingame-row">Captions inside the game <button class="toggle" data-key="ingame.enabled" data-on="On" data-off="Off"></button></label>
+      <div data-show="ingame.enabled" id="ingame-wrap">
+        <div class="hint">For games <b>without anti-cheat</b>, like single-player games: captions are drawn into the game’s own picture, so they show even in exclusive fullscreen. Before it tries anything, My Toolbox checks the game’s folder and your running services for anti-cheat software. If it finds any, it never tries (most online games have anti-cheat). If it finds none, it asks you first and remembers your answer for that game. Direct3D 11 games on the desktop only.</div>
+        <div id="ingame-box" class="ingame"></div>
+        <div id="ingame-games"></div>
+      </div>
+      <label data-tip="Captions mostly the person you’re facing, and turns down voices to your sides, so two people talking at once don’t get mixed into one caption. It works out direction from the game’s stereo sound, the way your ears do, so it needs your game’s voices in 3D (positional) audio. Someone straight behind you can still come through.">Focus on who’s in front of me <button class="toggle" data-key="listen.focus" data-on="On" data-off="Off"></button></label>
+      <label>Listen sensitivity <input type="range" min="0" max="1" step="0.05" data-key="listen.sensitivity"></label>
+    </div>
+
+    <div class="card">
+      <h2>Speech recognition &amp; video memory</h2>
+      <div class="vram" id="vram-row"><b id="vram-total"></b><span id="vram-parts"></span></div>
+      <label id="models-row">Speech models <span class="pick" data-key="performance.models" data-list="models"></span></label>
+      <label><span id="whisper-label">Whisper runs on</span> <span class="pick" data-key="performance.speech" data-list="speech"></span></label>
+      <label id="accuracy-row">Whisper accuracy <span class="pick" data-key="performance.accuracy" data-list="accuracy"></span></label>
+    </div>
+  </section>
+
+  <section class="col feedcol">
+    <div class="card feedcard">
+      <div class="feedhead"><h2>Conversation</h2><button id="clear-feed">Clear</button></div>
+      <div id="feed"></div>
+      <div class="error" id="error" hidden></div>
+    </div>
+  </section>
+</main>
+
+<main id="tab-binds" class="page" hidden>
+  <div class="card">
+    <h2>Key binds</h2>
+    <div class="subtabs"><button data-sub="keys" class="sel">⌨ Keyboard</button><button data-sub="vr">🎮 VR controllers</button></div>
+    <div id="sub-keys">
+    <div id="binds"></div>
+    </div>
+    <div id="sub-vr" hidden>
+      <div class="bind"><span>Controllers</span><span class="pick" id="vr-ctl"></span><span></span><span></span></div>
+      <div class="hint" id="vr-hint"></div>
+      <div id="vrbinds"></div>
+      <div class="hint">The game sees the button too, so <b>Double-press</b> or <b>Hold</b> works best. Changes apply in a few seconds while the VR panels reload.</div>
+    </div>
+  </div>
+</main>
+
+<main id="tab-sleep" class="page" hidden>
+  <div class="card">
+    <h2>Sleep mode</h2>
+    <label title="Works on desktop and in VR. Puts your PC to sleep once you’ve been away: no keyboard, mouse or game controller, no talking into your mic and, in VR, your headset not moving. A minute before, you get a countdown on screen (and in VR) — doing any of those cancels it. While it’s on, Windows won’t sleep the PC by itself in the middle of a game. Turns itself off after it sleeps the PC, and starts off each time My Toolbox opens.">Sleep mode <button class="toggle" data-key="sleep.afk" data-on="On" data-off="Off"></button></label>
+    <div data-show="sleep.afk">
+      <label title="How long you have to be away before it sleeps the PC">After <span><input type="range" min="5" max="120" step="5" data-key="sleep.afkMinutes"> <b id="afk-min"></b></span></label>
+      <div class="hint" id="afk-status"></div>
+    </div>
+    <div data-show="sleep.afk">
+    <label title="Sleeps the PC when the time runs out, whether you’re there or not (a countdown shows in the last minute). Pick Off to stop it; picking a time again starts it over.">Sleep timer <span class="timers" id="sleep-timer"><button data-m="0">Off</button><button data-m="5">5 min</button><button data-m="10">10 min</button><button data-m="20">20 min</button><button data-m="30">30 min</button><button data-m="60">1 hour</button><button data-m="120">2 hours</button></span></label>
+    <div class="hint" id="timer-status"></div>
+    </div>
+  </div>
+</main>
+
+<main id="tab-stats" class="page" hidden>
+  <div class="statgrid">
+    <div class="card"><h2 id="st-game-title">Game</h2><div id="st-game"></div></div>
+    <div class="card" id="st-vr-card"><h2>Headset (SteamVR)</h2><div id="st-vr"></div></div>
+    <div class="card"><h2 id="st-pc-title">This PC</h2><div id="st-pc"></div></div>
+    <div class="card"><h2>My Toolbox</h2><div id="st-app"></div><div class="row"><button id="licenses">Open-source licences</button></div></div>
+  </div>
+  <div class="card">
+    <h2>Performance reports</h2>
+    <label>Share performance reports <button class="toggle" data-key="stats.share" data-on="On" data-off="Off"></button></label>
+    <div class="hint">Off unless you turn it on. Every 30 minutes, it sends a summary (averages and peaks of the numbers above, your PC’s CPU, GPU and RAM, the .exe of a game it runs next to and My Toolbox’s settings) to the My Toolbox team, to help fix problems and make it run better for everyone. It never sends what anyone says, names, audio or anything typed.</div>
+    <div class="row"><button id="discord-link" class="discord" hidden>Join the My Toolbox Discord</button></div>
+    <div class="hint" id="hook-hint"></div>
+    <div class="row"><button id="rep-send">Send a report now</button><button id="rep-save">Save a report to a file</button><button id="rep-preview">Show what gets sent</button><span class="hint" id="rep-hint"></span></div>
+    <pre id="rep-json" hidden></pre>
+  </div>
+</main>
+
+<div id="sheet" hidden><div class="sheet-box"><div class="sheet-title"></div><div class="sheet-list"></div><button class="sheet-close">Close</button></div></div>
+<script type="module" src="ui.js"></script>
+<script type="module" src="pages.js"></script>
+</body>
+</html>

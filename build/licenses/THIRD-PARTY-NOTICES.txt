@@ -1,0 +1,64 @@
+My Toolbox – open-source and third-party notices
+=================================================
+
+My Toolbox itself is MIT-licensed (MyToolbox-MIT.txt), (c) 2026 cjjt123, InconsolableCellist, AeroScripts.
+
+It is built on the work of the people and projects below. Their parts keep their own licences;
+the full licence texts are in this folder. Where a licence asks for the source code to be available,
+the link to it is given. My Toolbox uses these parts unmodified.
+
+
+Shipped inside My Toolbox
+-------------------------
+
+BepInEx 5.4.23.6 (plugin loader for Unity games)                      LGPL-2.1   -> LGPL-2.1-only.txt
+  https://github.com/BepInEx/BepInEx  (source for this version: tag v5.4.23.6)
+  Includes Unity Doorstop (winhttp.dll), LGPL-2.1: https://github.com/NeighTools/UnityDoorstop
+  BepInEx is copied into a game's folder as separate, unmodified files; you can replace it with any
+  compatible BepInEx build of your own and the My Toolbox Link mod keeps working.
+  BepInEx also contains, under the MIT licence:
+    HarmonyX            https://github.com/BepInEx/HarmonyX
+    MonoMod             https://github.com/MonoMod/MonoMod
+    Mono.Cecil          https://github.com/jbevain/cecil
+
+Bergamot translator engine (Firefox's offline translator)            MPL-2.0    -> MPL-2.0.txt
+  https://github.com/browsermt/bergamot-translator
+
+sherpa-onnx (speech recognition runtime), Xiaomi / k2-fsa             Apache-2.0 -> Apache-2.0.txt
+  https://github.com/k2-fsa/sherpa-onnx
+
+ONNX Runtime, Microsoft                                               MIT
+  https://github.com/microsoft/onnxruntime
+
+Silero VAD (voice detector model), Silero Team                       MIT
+  https://github.com/snakers4/silero-vad
+
+Transformers.js, Hugging Face                                         Apache-2.0 -> Apache-2.0.txt
+  https://github.com/huggingface/transformers.js
+
+koffi, Niels Martignène                                               MIT        -> koffi-MIT.txt
+  https://github.com/Koromix/koffi
+
+OpenVR SDK, Valve Corporation                                         BSD-3      -> OpenVR-BSD-3-Clause.txt
+  https://github.com/ValveSoftware/openvr
+
+Electron and Chromium                                                 MIT and others
+  https://github.com/electron/electron  (their full notices are LICENSE.electron.txt and
+  LICENSES.chromium.html in My Toolbox's install folder)
+
+Downloaded by My Toolbox when you first need them
+-------------------------------------------------
+
+Speech recognition models (converted to ONNX by k2-fsa sherpa-onnx, Apache-2.0)
+  Parakeet TDT 0.6B v3 and Parakeet TDT-CTC 0.6B ja, NVIDIA          CC-BY-4.0  -> CC-BY-4.0.txt
+    https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+  SenseVoice Small, Alibaba FunASR                                    FunASR model licence
+    https://huggingface.co/FunAudioLLM/SenseVoiceSmall
+  Whisper (tiny, base, small), OpenAI                                 MIT
+    https://github.com/openai/whisper
+
+Translation models for Firefox's offline translator, Mozilla           MPL-2.0    -> MPL-2.0.txt
+  https://github.com/mozilla/translations
+
+M2M100 418M translation model, Meta (ONNX conversion by Xenova)    MIT
+  https://huggingface.co/facebook/m2m100_418M   https://huggingface.co/Xenova/m2m100_418M

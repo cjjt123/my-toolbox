@@ -1,0 +1,122 @@
+{
+  "name": "my-toolbox",
+  "productName": "My Toolbox",
+  "version": "0.1.73",
+  "description": "SteamVR overlay toolbox: speech to VRChat chatbox with translation, and translated subtitles of what others say.",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "vendor": "node tools/vendor.mjs",
+    "dist": "node tools/vendor.mjs && node tools/bump-version.mjs && electron-builder --win && node tools/write-update-info.mjs",
+    "dist:linux": "node tools/vendor.mjs && electron-builder --linux",
+    "dist:public": "node tools/dist-public.mjs"
+  },
+  "devDependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "electron": "^37.10.3",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "koffi": "^3.3.8",
+    "sherpa-onnx-node": "2.0.3"
+  },
+  "allowScripts": {
+    "electron@37.10.3": true
+  },
+  "build": {
+    "appId": "dev.mytoolbox.app",
+    "productName": "My Toolbox",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**",
+      "node_modules/@koromix/**",
+      "node_modules/sherpa-onnx-node/**",
+      "node_modules/sherpa-onnx-win-x64/**",
+      "node_modules/sherpa-onnx-linux-x64/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      },
+      {
+        "from": "vendor/openvr/LICENSE",
+        "to": "openvr/LICENSE"
+      },
+      {
+        "from": "build/licenses",
+        "to": "licenses"
+      },
+      {
+        "from": "build/icons",
+        "to": "icons",
+        "filter": [
+          "*.png",
+          "*.ico",
+          "!*-drawing.png"
+        ]
+      },
+      {
+        "from": "build",
+        "to": ".",
+        "filter": [
+          "report-webhook.txt"
+        ]
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "extraResources": [
+        {
+          "from": "vendor/openvr/win64",
+          "to": "openvr/win64"
+        },
+        {
+          "from": "vendor/proccap",
+          "to": "proccap"
+        },
+        {
+          "from": "vendor/bepinex",
+          "to": "bepinex",
+          "filter": [
+            "*.zip",
+            "MyToolboxLink.dll"
+          ]
+        }
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "build/icon.png",
+      "category": "Utility",
+      "extraResources": [
+        {
+          "from": "vendor/openvr/linux64",
+          "to": "openvr/linux64"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "My Toolbox",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "include": "build/installer.nsh"
+    }
+  },
+  "license": "MIT",
+  "author": "cjjt123, InconsolableCellist, AeroScripts"
+}
