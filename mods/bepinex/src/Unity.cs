@@ -186,9 +186,63 @@ namespace MyToolboxLink
         public AnyUnityChat() { try { game = Application.productName; } catch (Exception) { } if (string.IsNullOrEmpty(game)) game = "a Unity game"; }
         public string Game => game;
         public MethodBase TickMethod => null;
-        public bool Ready { get { Find(); return (chatBox != null && (ownerSend != null || HasEvent(chatBox))) || netSend != null; } }
+        // Searching every object is slow in IL2CPP games, so: while what we found is still there, nothing is searched;
+        // otherwise a full search at most every 10 s.
+        float nextSearch;
+        public bool Ready
+        {
+            get
+            {
+                if (StillThere()) return true;
+                if (Time.unscaledTime < nextSearch) return false;
+                nextSearch = Time.unscaledTime + 10f;
+                Find(); Trace();
+                return (chatBox != null && (ownerSend != null || HasEvent(chatBox))) || netSend != null;
+            }
+        }
+        bool StillThere()
+        {
+            try
+            {
+                if (netSend != null) return netOwner != null && ((Behaviour)netOwner).isActiveAndEnabled;
+                if (chatBox != null && ownerSend != null) return owner != null && chatBox != null && chatBox.gameObject.scene.IsValid();
+            }
+            catch (Exception) { }
+            return false;
+        }
+
+        // Writes to the log what the game itself runs in its chat (once each), so a game whose chat we don't send into
+        // right yet shows what Enter really does.
+        bool traced; static readonly object seen = new object(); static readonly Dictionary<string, int> counts = new Dictionary<string, int>(); static int traceLines;
+        static readonly Regex traceSkip = new Regex("^(Update|LateUpdate|FixedUpdate|Awake|Start|OnEnable|OnDisable|OnDestroy|OnValidate)$|UserCode|__|^(get|set|add|remove)_");
+        void Trace()
+        {
+            if (traced) return; traced = true;
+            var h = new Harmony("mytoolbox.link.trace"); var pre = new HarmonyMethod(typeof(AnyUnityChat), nameof(Saw)); int n = 0;
+            var targets = new List<MethodInfo>();
+            foreach (var kv in ChatClasses())
+                foreach (var b in G.Chain(kv.Key)) targets.AddRange(b.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly));
+            foreach (var kv in NetClasses())
+                foreach (var m in kv.Key.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    if (Regex.IsMatch(m.Name, "chat|text", RegexOptions.IgnoreCase)) targets.Add(m);
+            foreach (var m in targets.Distinct())
+            {
+                if (m.IsAbstract || m.ContainsGenericParameters || traceSkip.IsMatch(m.Name)) continue;
+                try { h.Patch(m, prefix: pre); n++; } catch (Exception) { }
+            }
+            Link.Log.LogInfo("Watching " + n + " of the game's chat methods");
+        }
+        static void Saw(MethodBase __originalMethod)
+        {
+            string name = __originalMethod.DeclaringType?.Name + "." + __originalMethod.Name;
+            // in order, each up to 4 times (key strokes would flood it), 150 lines at most
+            lock (seen) { if (traceLines >= 150) return; int c; counts.TryGetValue(name, out c); if (c >= 4) return; counts[name] = c + 1; traceLines++; }
+            Link.Log.LogInfo("The game ran " + name);
+        }
         public bool InGame => chatBox != null || netSend != null;
 
+        // example code that came with a library (Mirror.Examples, Dissonance.Demo…), never the game's own chat
+        static bool Sample(Type t) => Regex.IsMatch((t.Namespace ?? "") + " " + t.Assembly.GetName().Name, "Example|Demo|Sample", RegexOptions.IgnoreCase);
         static bool Bad(string name) { name = name.ToLowerInvariant(); return never.Any(w => name.Contains(w)); }
         static bool IsBox(Type t) => G.DerivesFrom(t, "TMP_InputField") || (G.DerivesFrom(t, "InputField") && t.Namespace != null && t.Namespace.EndsWith("UnityEngine.UI"));
         static bool Usable(UnityEngine.Object o) { var c = o as Component; return c != null && c.gameObject.scene.IsValid(); } // prefabs and assets aren't in the game
@@ -201,7 +255,7 @@ namespace MyToolboxLink
             foreach (var asm in G.Assemblies())
                 foreach (var t in G.Types(asm))
                 {
-                    if (!t.Name.ToLowerInvariant().Contains("chat") || Bad(t.Name) || !typeof(MonoBehaviour).IsAssignableFrom(t) || IsBox(t)) continue;
+                    if (!t.Name.ToLowerInvariant().Contains("chat") || Bad(t.Name) || Sample(t) || !typeof(MonoBehaviour).IsAssignableFrom(t) || IsBox(t)) continue;
                     var boxes = G.Members(t, IsBox).ToArray();
                     if (boxes.Length > 0) chatClasses.Add(new KeyValuePair<Type, MemberInfo[]>(t, boxes));
                 }
@@ -219,7 +273,7 @@ namespace MyToolboxLink
             foreach (var asm in G.Assemblies())
                 foreach (var t in G.Types(asm))
                 {
-                    if (t.IsAbstract || !G.DerivesFrom(t, "NetworkBehaviour")) continue;
+                    if (t.IsAbstract || Sample(t) || !G.DerivesFrom(t, "NetworkBehaviour")) continue;
                     foreach (var b in G.Chain(t))
                         foreach (var m in b.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                         {

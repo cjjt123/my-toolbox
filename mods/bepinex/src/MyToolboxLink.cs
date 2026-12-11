@@ -21,7 +21,7 @@ namespace MyToolboxLink
     /// <summary>The connection to My Toolbox, on its own thread.</summary>
     public static class Link
     {
-        public const string Version = "1.2.0";
+        public const string Version = "1.2.1";
         public const int DefaultPort = 47621;
         // MYTOOLBOX_LINK_PORT: only for testing next to a running My Toolbox
         static int Port => int.TryParse(Environment.GetEnvironmentVariable("MYTOOLBOX_LINK_PORT"), out var p) && p > 0 ? p : DefaultPort;
