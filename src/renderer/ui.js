@@ -213,6 +213,7 @@ function render() {
   document.getElementById('place-here').hidden = !VR && state.vr !== 'connected';
 
   renderIngame();
+  renderDotnet();
   const gl = document.getElementById('game-link'), linked = state.gameLink || [];
   gl.hidden = !linked.length; gl.textContent = linked.length ? '🔗 ' + linked.join(', ') + ' mod connected: what you say goes straight into its chat.' : '';
   // in-game captions need the caption add-on, which isn't in this build: hide the switch
@@ -238,6 +239,32 @@ document.querySelectorAll('#tab-main .col:not(.feedcol) > .card').forEach((card,
   setOpen(saved != null ? saved === '1' : i !== all.length - 1); // the last one starts closed
   h.onclick = () => setOpen(card.classList.contains('closed'));
 });
+
+/* ---- .NET games (like Terraria): ask to add the chat link, then show the Steam launch option ---- */
+const dotnetErr = {};
+function renderDotnet() {
+  const box = document.getElementById('dotnet-ask');
+  box.replaceChildren(...(state.dotnet || []).filter(g => g.answer !== 'no').map(g => {
+    const card = document.createElement('div'); card.className = 'ingame';
+    const line = (t, cls) => { const d = document.createElement('div'); d.textContent = t; if (cls) d.className = cls; card.append(d); return d; };
+    const row = document.createElement('div'); row.className = 'row';
+    const btn = (t, f) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; row.append(b); };
+    if (g.answer === 'yes') {
+      line(`✓ Chat link added to ${g.name}.`, 'q');
+      line(`One step left: in Steam, right-click ${g.name} › Properties › Launch options, and paste (Ctrl+V). It’s already copied. From then on, what you say goes into its chat while you keep moving.`, 'hint');
+      const code = document.createElement('code'); code.textContent = g.option; code.style.wordBreak = 'break-all'; card.append(code);
+      btn('Copy it again', () => tb.dotnetCopy(g.dir));
+      btn('Forget', () => tb.dotnetForget(g.dir));
+    } else {
+      line(`Add the chat link to ${g.name}?`, 'q');
+      line(`${g.name} isn’t a Unity game, so it needs one setting in Steam too (My Toolbox copies it for you). Then what you say goes into its chat without opening the chat box, so you keep moving.`, 'hint');
+      if (dotnetErr[g.dir]) line(dotnetErr[g.dir], 'hint');
+      btn('Yes, set it up', async () => { const r = await tb.dotnetAnswer(g.dir, true); dotnetErr[g.dir] = r?.error || ''; renderDotnet(); });
+      btn('No', () => tb.dotnetAnswer(g.dir, false));
+    }
+    card.append(row); return card;
+  }));
+}
 
 /* ---- captions inside the game: status, the question, and remembered answers ---- */
 function renderIngame() {

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, session, shell, desktopCapturer, safeStorage, globalShortcut } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, session, shell, desktopCapturer, safeStorage, globalShortcut, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
@@ -40,7 +40,7 @@ const UI_URL = 'app://toolbox/index.html';
 /* ---- settings ---- */
 const DEFAULTS = {
   mic: { enabled: true, device: 'default', language: 'auto', sensitivity: 0.5 },
-  chatbox: { to: 'auto', typeIn: false, chatKey: 'T', enabled: true, translate: false, target: 'es', format: 'both', typing: true, notify: true, host: '127.0.0.1', port: 9000 },
+  chatbox: { dotnet: {}, to: 'auto', typeIn: false, chatKey: 'T', enabled: true, translate: false, target: 'es', format: 'both', typing: true, notify: true, host: '127.0.0.1', port: 9000 },
   listen: { enabled: false, source: process.platform === 'win32' ? 'auto' : '', target: 'en', showOriginal: true, sensitivity: 0.5, focus: false },
   // wrist panel: around = degrees around your wrist (-90 = palm side on the left hand, mirrored on the right),
   // along = metres back from the controller toward your elbow, lift = metres out from the wrist, tilt = lean
@@ -182,7 +182,7 @@ function createEngine() {
 }
 
 /* ---- state shown in the UI ---- */
-const state = { vr: 'starting', discordInvite: !!DISCORD_INVITE, engine: { whisper: 'loading' }, ollama: { ok: null, models: [], sizes: {} }, keys: {}, fx: {}, speechModel: {}, asr: {}, chatboxSent: 0, gameLink: [], lastError: '' };
+const state = { vr: 'starting', discordInvite: !!DISCORD_INVITE, engine: { whisper: 'loading' }, ollama: { ok: null, models: [], sizes: {} }, keys: {}, fx: {}, speechModel: {}, asr: {}, chatboxSent: 0, gameLink: [], dotnet: [], lastError: '' };
 const pushState = () => { broadcast('state', state); desktopCaptions(); };
 
 /* ---- captions on the desktop screen, for games played without SteamVR ----
@@ -555,6 +555,20 @@ function applyIcon(force) {
     onShortcuts: done => setSettings({ appearance: { shortcuts: done } }) });
 }
 // built-in BepInEx: the sister mod for Unity games (modinstall.js)
+// .NET games: yes adds BepInEx and the mod to the game and copies the Steam launch option; no remembers it
+ipcMain.handle('dotnet:answer', (_e, { dir, yes }) => {
+  const g = (state.dotnet || []).find(x => x.dir === dir); if (!g) return { error: 'That game isn’t there anymore.' };
+  if (!yes) { setSettings({ chatbox: { dotnet: { [dir]: 'no' } } }); state.dotnet = state.dotnet.map(x => x.dir === dir ? { ...x, answer: 'no' } : x); pushState(); return { ok: true }; }
+  try {
+    const option = gameMods.setupDotnet(g);
+    clipboard.writeText(option);
+    setSettings({ chatbox: { dotnet: { [dir]: 'yes' } } });
+    state.dotnet = state.dotnet.map(x => x.dir === dir ? { ...x, answer: 'yes' } : x); pushState();
+    return { ok: true };
+  } catch (e) { return { error: /EBUSY|EPERM|in use/i.test(String(e.message)) ? 'Close ' + g.name + ' first, then try again.' : String(e.message) }; }
+});
+ipcMain.handle('dotnet:copy', (_e, dir) => { const g = (state.dotnet || []).find(x => x.dir === dir); if (g) clipboard.writeText(g.option); return !!g; });
+ipcMain.handle('dotnet:forget', (_e, dir) => { const d = { ...(settings.chatbox.dotnet || {}) }; delete d[dir]; settings.chatbox.dotnet = d; setSettings({}); state.dotnet = (state.dotnet || []).map(x => x.dir === dir ? { ...x, answer: null } : x); pushState(); return true; });
 
 /* ---- stats + opt-in performance reports (never any conversation text) ---- */
 let stats = null, shareTimer = null;
@@ -674,7 +688,12 @@ app.whenReady().then(() => {
   // themselves (modinstall.js)
   const ensureMods = () => {
     try {
+      const answers = settings.chatbox.dotnet || {};
+      gameMods.setDotnetYes(Object.keys(answers).filter(d => answers[d] === 'yes'));
       const added = gameMods.ensure();
+      // .NET games (like Terraria): asked about one by one (chat section), since Steam needs a launch option for them
+      const dn = gameMods.dotnetGames().map(g => ({ ...g, answer: answers[g.dir] || null, option: gameMods.launchOption(g) }));
+      if (JSON.stringify(dn) !== JSON.stringify(state.dotnet)) { state.dotnet = dn; pushState(); }
       if (added.length) notice('🔗 Chat link added to ' + (added.length > 3 ? added.length + ' Unity games' : added.join(', ')) + ': what you say goes into their chat while you keep moving.');
     } catch { /* ignore */ }
   };

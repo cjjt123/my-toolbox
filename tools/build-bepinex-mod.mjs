@@ -4,7 +4,9 @@
 //    (R.E.P.O. by default, or GAME_MANAGED=<game>_Data/Managed) and BepInEx 5 (vendor/bepinex/BepInEx_win_x64_5*.zip);
 //  - vendor/bepinex/MyToolboxLink.IL2CPP.dll for IL2CPP Unity games (BepInEx 6), compiled against an IL2CPP game that
 //    has run once with BepInEx 6 (its generated BepInEx/interop and bundled dotnet): Big Walk by default, or
-//    IL2CPP_GAME=<game folder>. Only Unity's own classes are used from there, so it works in every IL2CPP game.
+//    IL2CPP_GAME=<game folder>. Only Unity's own classes are used from there, so it works in every IL2CPP game;
+//  - vendor/bepinex/MyToolboxLink.NET.dll for .NET games like Terraria (BepInEx 6 .NET Framework), compiled against
+//    Windows' own .NET Framework 4 and BepInEx (vendor/bepinex/BepInEx-NET.Framework-*.zip).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -57,6 +59,21 @@ fs.writeFileSync(rsp6, ['-target:library', '-nologo', '-optimize+', '-nostdlib+'
 execFileSync(path.join(dotnet, 'dotnet.exe'), [csc, '@' + rsp6], { stdio: 'inherit' });
 fs.copyFileSync(dll6, path.join(vendor, 'MyToolboxLink.IL2CPP.dll'));
 console.log('built', path.join(vendor, 'MyToolboxLink.IL2CPP.dll'));
+
+// the .NET games build: same source with NETGAME defined, against .NET Framework 4 and BepInEx 6 .NET
+const netZip = fs.readdirSync(vendor).find(f => /^BepInEx-NET\.Framework-.*\.zip$/.test(f));
+const bxn = fs.mkdtempSync(path.join(os.tmpdir(), 'bepinex-net-'));
+execFileSync('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${path.join(vendor, netZip)}' -DestinationPath '${bxn}' -Force`]);
+const fx = 'C:\\Windows\\Microsoft.NET\\Framework\\v4.0.30319';
+const refsN = [...['mscorlib', 'System', 'System.Core'].map(n => path.join(fx, n + '.dll')),
+  ...['BepInEx.Core', 'BepInEx.NET.Common', '0Harmony'].map(n => path.join(bxn, 'BepInEx', 'core', n + '.dll'))];
+const dllN = path.join(out, 'MyToolboxLink.NET.dll'), rspN = path.join(out, 'cscn.rsp');
+fs.writeFileSync(rspN, ['-target:library', '-nologo', '-optimize+', '-nostdlib+', '-noconfig', '-langversion:9', '-nullable:disable', '-define:NETGAME', '-platform:anycpu',
+  `-out:"${dllN}"`, ...refsN.map(r => `-r:"${r}"`), ...sources.map(s => `"${s}"`)].join('\n'));
+execFileSync(path.join(dotnet, 'dotnet.exe'), [csc, '@' + rspN], { stdio: 'inherit' });
+fs.copyFileSync(dllN, path.join(vendor, 'MyToolboxLink.NET.dll'));
+fs.rmSync(bxn, { recursive: true, force: true });
+console.log('built', path.join(vendor, 'MyToolboxLink.NET.dll'));
 
 // The Thunderstore package (for Thunderstore Mod Manager / r2modman / Gale: "Import local mod", or upload to
 // thunderstore.io): manifest.json + icon.png (256x256) + README.md + the dll. The manager adds BepInExPack itself.

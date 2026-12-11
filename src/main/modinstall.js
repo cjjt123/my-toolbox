@@ -8,6 +8,8 @@
 //  - IL2CPP Unity games (64- or 32-bit): BepInEx 6 and MyToolboxLink.IL2CPP.dll (the first start after that takes a
 //    minute or two longer while BepInEx 6 prepares the game).
 // Never one with anti-cheat, another mod loader, or on the skip list.
+// .NET games that aren't Unity (XNA/FNA/MonoGame, like Terraria) only get it when you say yes (setupDotnet): BepInEx
+// for them only loads when the game starts through BepInEx's launcher, so Steam needs one launch option per game.
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -101,6 +103,7 @@ function loader(dir) {
   const core = path.join(dir, 'BepInEx', 'core');
   if (fs.existsSync(path.join(core, 'BepInEx.Preloader.dll'))) return 5;
   if (fs.existsSync(path.join(core, 'BepInEx.Unity.IL2CPP.dll'))) return 'il2cpp';
+  if (fs.existsSync(path.join(core, 'BepInEx.NET.Common.dll'))) return 'net';
   return fs.existsSync(core) ? 'other' : null;
 }
 // BepInEx into a game folder or profile that doesn't have it (a profile gets the same files BepInExPack would add)
@@ -117,7 +120,8 @@ function addBepInEx(dir, src, kind = { il2cpp: false, bits: 64 }) {
 // the right plugin for the BepInEx a folder has (null: one we don't make a plugin for)
 function pluginFor(d, src) {
   const l = loader(d);
-  return l === 5 ? fs.readFileSync(path.join(src, 'MyToolboxLink.dll')) : l === 'il2cpp' ? fs.readFileSync(path.join(src, 'MyToolboxLink.IL2CPP.dll')) : null;
+  const file = l === 5 ? 'MyToolboxLink.dll' : l === 'il2cpp' ? 'MyToolboxLink.IL2CPP.dll' : l === 'net' ? 'MyToolboxLink.NET.dll' : null;
+  return file ? fs.readFileSync(path.join(src, file)) : null;
 }
 function putPlugin(d, src, kind) {
   addBepInEx(d, src, kind);
@@ -149,7 +153,74 @@ function ensure() {
     try { const first = !fs.existsSync(pluginDll(g.dir)); if (putPlugin(g.dir, src, g) && first) added.push(g.name); }
     catch { /* in use or no access: next time */ }
   }
+  // .NET games you said yes to: keep their plugin up to date
+  for (const d of dotnetYes) {
+    try { if (loader(d) === 'net') { const fresh = pluginFor(d, src); if (!fs.readFileSync(pluginDll(d)).equals(fresh)) fs.writeFileSync(pluginDll(d), fresh); } }
+    catch { /* in use: next time */ }
+  }
   return added;
 }
+let dotnetYes = [];
+/** the .NET game folders you said yes to (from settings), so ensure() keeps them up to date */
+function setDotnetYes(dirs) { dotnetYes = dirs || []; }
 
-module.exports = { ensure, GAMES, unityGames, putPlugin };
+// ---- .NET games (not Unity) ----
+const DOTNET_SKIP = /^(tmodloader|resonite|vrcfacetracking|vrchat|steamvr|wallpaper engine)$/i;
+// a .NET Framework program (has a CLR header) built for 32-bit or any CPU (BepInEx's launcher for them is 32-bit)
+function dotnetExe(exe) {
+  try {
+    const b = fs.readFileSync(exe).subarray(0, 4096), pe = b.readUInt32LE(0x3c);
+    if (b.readUInt16LE(pe + 4) !== 0x14c) return false;
+    const opt = pe + 24; if (b.readUInt16LE(opt) !== 0x10b) return false; // PE32
+    return b.readUInt32LE(opt + 96 + 14 * 8) !== 0; // data directory 14: the CLR header
+  } catch { return false; }
+}
+let dscan = null, dscanAt = 0;
+/** .NET (non-Unity) games in the Steam libraries that have a chat: { name, dir, exe } (looked up every 10 minutes) */
+function dotnetGames() {
+  if (dscan && Date.now() - dscanAt < 600000) return dscan;
+  const out = [];
+  for (const lib of steamLibraries()) {
+    const common = path.join(lib, 'steamapps', 'common');
+    let dirs; try { dirs = fs.readdirSync(common); } catch { continue; }
+    for (const name of dirs) {
+      if (DOTNET_SKIP.test(name)) continue;
+      const dir = path.join(common, name);
+      let names; try { names = fs.readdirSync(dir); } catch { continue; }
+      if (names.includes('UnityPlayer.dll') || names.some(n => ANTI_CHEAT.test(n) || /^melonloader$/i.test(n))) continue;
+      if (!names.some(n => /^(FNA|MonoGame\.Framework|Microsoft\.Xna\.Framework.*)\.dll$/i.test(n))) continue;
+      for (const exe of names.filter(n => /\.exe$/i.test(n) && !/server|launcher|setup|dotnetfx|crash|unins/i.test(n))) {
+        const full = path.join(dir, exe);
+        if (!dotnetExe(full)) continue;
+        // only games whose code has a chat in it
+        try { if (!/Chat/.test(fs.readFileSync(full).toString('latin1'))) continue; } catch { continue; }
+        out.push({ name, dir, exe });
+        break;
+      }
+    }
+  }
+  dscan = out; dscanAt = Date.now(); return out;
+}
+const LAUNCHER = 'BepInEx.NET.Framework.Launcher.exe';
+/** the Steam launch option that starts this game through BepInEx */
+const launchOption = g => `"${path.join(g.dir, LAUNCHER)}" %command%`;
+/** adds BepInEx for .NET games and the plugin to a game folder, set to start the game's own .exe */
+function setupDotnet(g) {
+  const src = vendorDir(); if (!src) throw new Error('My Toolbox is missing its BepInEx files');
+  if (!loader(g.dir)) {
+    const zip = fs.readdirSync(src).find(f => /^BepInEx-NET\.Framework-.*\.zip$/.test(f));
+    execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $env:TB_ZIP -DestinationPath $env:TB_DIR -Force'],
+      { windowsHide: true, env: { ...process.env, TB_ZIP: path.join(src, zip), TB_DIR: g.dir } });
+    fs.writeFileSync(path.join(g.dir, 'BepInEx', MARK), 'My Toolbox added BepInEx here, for the My Toolbox Link mod.\n');
+  }
+  if (loader(g.dir) !== 'net') throw new Error('this game already has a different mod loader');
+  const cfgDir = path.join(g.dir, 'BepInEx', 'config'), cfg = path.join(cfgDir, 'BepInEx.cfg');
+  fs.mkdirSync(cfgDir, { recursive: true });
+  let text = ''; try { text = fs.readFileSync(cfg, 'utf8'); } catch { /* new */ }
+  if (!/\[Preloader\.Entrypoint\]/.test(text)) fs.writeFileSync(cfg, text + (text && !text.endsWith('\n') ? '\n' : '') + `[Preloader.Entrypoint]\nAssembly = ${g.exe}\n`);
+  fs.mkdirSync(path.dirname(pluginDll(g.dir)), { recursive: true });
+  fs.writeFileSync(pluginDll(g.dir), pluginFor(g.dir, src));
+  return launchOption(g);
+}
+
+module.exports = { ensure, GAMES, unityGames, putPlugin, dotnetGames, setupDotnet, launchOption, setDotnetYes };

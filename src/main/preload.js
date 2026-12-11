@@ -29,6 +29,9 @@ contextBridge.exposeInMainWorld('toolbox', {
   makeBorderless: () => ipcRenderer.invoke('listen:borderless'),
   fixFso: () => ipcRenderer.invoke('fso:fix'),
   ingameAnswer: yes => ipcRenderer.invoke('ingame:answer', yes),
+  dotnetAnswer: (dir, yes) => ipcRenderer.invoke('dotnet:answer', { dir, yes }),
+  dotnetCopy: dir => ipcRenderer.invoke('dotnet:copy', dir),
+  dotnetForget: dir => ipcRenderer.invoke('dotnet:forget', dir),
   ingameForget: key => ipcRenderer.invoke('ingame:forget', key),
   asr: { run: job => ipcRenderer.invoke('asr:run', job) },
   engine: {
