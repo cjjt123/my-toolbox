@@ -7,6 +7,12 @@ const path = require('path');
 
 const SET = '/actions/toolbox';
 const ACTIONS = { mic: 'Mic on / off', listen: 'Listening on / off', captions: 'Subtitles / captions on / off', clear: 'Clear the captions' };
+// My Toolbox's own pointer for the subtitles panel: where each hand points, and its trigger (click, hold to move)
+const POINTER = { ptr_click_left: ['boolean', 'Click (left hand)'], ptr_click_right: ['boolean', 'Click (right hand)'],
+  ptr_aim_left: ['pose', 'Pointer (left hand)'], ptr_aim_right: ['pose', 'Pointer (right hand)'],
+  ptr_stick_left: ['vector2', 'Scroll (left hand)'], ptr_stick_right: ['vector2', 'Scroll (right hand)'] };
+// where each controller type's stick is (Vive wands have a trackpad instead)
+const STICK = { knuckles: 'thumbstick', vive_controller: 'trackpad' };
 
 // controller type (SteamVR's Prop_ControllerType_String) -> name and the buttons we offer
 const CONTROLLERS = {
@@ -29,7 +35,14 @@ function bindingFile(type, binds) {
     const p = `/user/hand/${hand}/input/${input}`;
     (byPath[p] = byPath[p] || { path: p, mode: 'button', inputs: {} }).inputs[b.press || 'double'] = { output: `${SET}/in/${action}` };
   }
-  return { controller_type: type, name: 'My Toolbox', description: 'My Toolbox key binds (set in the app)', bindings: { [SET]: { sources: Object.values(byPath) } } };
+  const sources = Object.values(byPath), poses = [];
+  for (const hand of ['left', 'right']) {
+    sources.push({ path: `/user/hand/${hand}/input/trigger`, mode: 'trigger', inputs: { click: { output: `${SET}/in/ptr_click_${hand}` } } });
+    const stick = STICK[type] || 'joystick';
+    sources.push({ path: `/user/hand/${hand}/input/${stick}`, mode: stick === 'trackpad' ? 'trackpad' : 'joystick', inputs: { position: { output: `${SET}/in/ptr_stick_${hand}` } } });
+    poses.push({ path: `/user/hand/${hand}/pose/tip`, output: `${SET}/in/ptr_aim_${hand}` });
+  }
+  return { controller_type: type, name: 'My Toolbox', description: 'My Toolbox key binds (set in the app)', bindings: { [SET]: { sources, poses } } };
 }
 
 /** Writes the action manifest and one binding file per controller type; returns the manifest path and whether anything changed. */
@@ -44,9 +57,11 @@ function writeManifest(dir, vrbinds) {
   for (const type of Object.keys(CONTROLLERS)) write(`bindings_${type}.json`, bindingFile(type, vrbinds?.binds?.[type]));
   write('actions.json', {
     default_bindings: Object.keys(CONTROLLERS).map(type => ({ controller_type: type, binding_url: `bindings_${type}.json` })),
-    actions: Object.keys(ACTIONS).map(a => ({ name: `${SET}/in/${a}`, type: 'boolean', requirement: 'optional' })),
+    actions: [...Object.keys(ACTIONS).map(a => ({ name: `${SET}/in/${a}`, type: 'boolean', requirement: 'optional' })),
+      ...Object.entries(POINTER).map(([a, [type]]) => ({ name: `${SET}/in/${a}`, type, requirement: 'optional' }))],
     action_sets: [{ name: SET, usage: 'leftright' }],
-    localization: [{ language_tag: 'en_US', [SET]: 'My Toolbox', ...Object.fromEntries(Object.entries(ACTIONS).map(([a, l]) => [`${SET}/in/${a}`, l])) }],
+    localization: [{ language_tag: 'en_US', [SET]: 'My Toolbox', ...Object.fromEntries(Object.entries(ACTIONS).map(([a, l]) => [`${SET}/in/${a}`, l])),
+      ...Object.fromEntries(Object.entries(POINTER).map(([a, [, l]]) => [`${SET}/in/${a}`, l])) }],
   });
   return { file: path.join(dir, 'actions.json'), changed };
 }
@@ -61,4 +76,4 @@ function detectController(vr) {
   return '';
 }
 
-module.exports = { ACTIONS, CONTROLLERS, PRESSES, SET, buttonLabel, writeManifest, detectController };
+module.exports = { ACTIONS, POINTER, CONTROLLERS, PRESSES, SET, buttonLabel, writeManifest, detectController };

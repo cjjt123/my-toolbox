@@ -44,7 +44,7 @@ const DEFAULTS = {
   listen: { enabled: false, source: process.platform === 'win32' ? 'auto' : '', target: 'en', showOriginal: true, sensitivity: 0.5, focus: false },
   // wrist panel: around = degrees around your wrist (-90 = palm side on the left hand, mirrored on the right),
   // along = metres back from the controller toward your elbow, lift = metres out from the wrist, tilt = lean
-  subtitles: { rtss: false, textColor: '#ffffff', textAlpha: 1, bgAlpha: 0.75, mode: 'view', size: 'm', pinned: null, tilt: -45, around: -90, along: 0.14, lift: 0.04, faceOnly: true },
+  subtitles: { wristPose: null, rtss: false, textColor: '#ffffff', textAlpha: 1, bgAlpha: 0.75, mode: 'view', size: 'm', pinned: null, tilt: -45, around: -90, along: 0.14, lift: 0.04, faceOnly: true },
   translator: { engine: 'firefox', url: 'http://127.0.0.1:11434', model: 'translategemma:4b' },
   performance: { speech: 'gpu', accuracy: 'fast', models: 'best' }, // models: 'best' (CPU models per language, asr.js) or 'whisper'
   // global key binds (Electron accelerators, e.g. "Ctrl+Alt+M"); empty = not bound
@@ -108,6 +108,9 @@ function saveSettings() {
 }
 function setSettings(patch) {
   settings = merge(settings, patch);
+  // the wrist sliders (or Palm / Watch) replace a spot you placed the wrist panel at by hand
+  const sp = patch?.subtitles;
+  if (sp && !('wristPose' in sp) && ['around', 'along', 'lift', 'tilt'].some(k => k in sp)) settings.subtitles.wristPose = null;
   fixedChoices();
   saveSettings();
   chatbox.configure(settings.chatbox);
@@ -716,7 +719,7 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   createWindow();
   createEngine();
-  vrm = new VRManager({ preload: PRELOAD, url: UI_URL, getSettings: () => settings, setSettings, onStatus: s => { state.vr = s; pushState(); if (s === 'connected') display?.apply(); },
+  vrm = new VRManager({ notice: t => notice(t), preload: PRELOAD, url: UI_URL, getSettings: () => settings, setSettings, onStatus: s => { state.vr = s; pushState(); if (s === 'connected') display?.apply(); },
     inputDir: path.join(app.getPath('userData'), 'vrinput'), onAction: a => KEY_ACTIONS[a]?.(),
     onController: t => { state.vrController = t; if (settings.vrbinds.detected !== t) setSettings({ vrbinds: { detected: t } }); else pushState(); } });
   state.vr = vrm.status;

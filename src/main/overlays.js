@@ -16,6 +16,10 @@ const SUB_WIDTH = { s: 0.65, m: 0.9, l: 1.25 };
 const ROLE = { left: 1, right: 2 }, HMD = 0;
 const WRIST_WIDTH = { s: 0.2, m: 0.27, l: 0.35 }; // metres, like a watch-sized card
 const FACE_SHOW = 0.55, FACE_HIDE = 0.35;          // how directly the wrist panel must face your eyes (cosine)
+const HOLD_MS = 3000;                              // hold the trigger on the panel this long to pick it up
+// captions in your view stay put through small head movements; turn further and they glide after you
+const FOLLOW_DEG = 14, FOLLOW_M = 0.15, FOLLOW_DELAY = 500, FOLLOW_SPEED = 4;
+const VIEW_OFFSET = [0, -0.3, -1.3], VIEW_TILT = 8; // low in your view, like film subtitles
 
 /* ---- 3x4 row-major affine matrices ---- */
 const ident = () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
@@ -37,18 +41,52 @@ function mul(a, b) {
   return o;
 }
 const col = (m, c) => [m[c], m[4 + c], m[8 + c]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const len = a => Math.hypot(a[0], a[1], a[2]);
+const norm = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const lerp = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+/** Inverse of a rotation + position matrix. */
+function inv(m) {
+  const o = new Float32Array(12);
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) o[r * 4 + c] = m[c * 4 + r];
+    o[r * 4 + 3] = -(m[r] * m[3] + m[4 + r] * m[7] + m[8 + r] * m[11]);
+  }
+  return o;
+}
+/** Where a pointing pose's ray (its -Z) hits a panel of w x h metres: { t (metres away), u, v (0..1 from top-left) } or null. */
+function rayHit(aim, panel, w, h) {
+  const o = col(aim, 3), d = col(aim, 2).map(v => -v), c = col(panel, 3), n = col(panel, 2), dn = dot(d, n);
+  if (Math.abs(dn) < 1e-4) return null;
+  const t = dot(sub(c, o), n) / dn;
+  if (t <= 0 || t > 4) return null;
+  const q = sub([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t], c);
+  const u = dot(q, col(panel, 0)) / w + 0.5, v = 0.5 - dot(q, col(panel, 1)) / h;
+  return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? { t, u, v } : null;
+}
+/** A head-facing frame at position p looking along f, kept upright (no head roll). */
+function upright(f, p) {
+  const z = f.map(v => -v); let x = cross([0, 1, 0], z);
+  x = len(x) < 1e-3 ? [1, 0, 0] : norm(x);
+  const y = cross(z, x);
+  return new Float32Array([x[0], y[0], z[0], p[0], x[1], y[1], z[1], p[1], x[2], y[2], z[2], p[2]]);
+}
 
 /** Wrist panel relative to the controller: around the wrist, back toward the elbow, out from the skin, leaning. */
 function wristTransform(s, hand) {
+  const saved = s.wristPose?.[hand]; // a spot you placed it at by hand (hold the trigger on it)
+  if (Array.isArray(saved) && saved.length === 12) return new Float32Array(saved);
   const around = (s.around ?? -90) * (hand === 'right' ? -1 : 1); // mirror the right hand so "palm side" stays palm side
   return mul(rotZ(around), rotX(s.tilt ?? -45, [0, s.lift ?? 0.04, s.along ?? 0.14]));
 }
 
-const { writeManifest, detectController, ACTIONS, SET } = require('./vrinput');
+const { writeManifest, detectController, ACTIONS, POINTER, SET } = require('./vrinput');
 
 class VRManager {
-  constructor({ preload, url, getSettings, setSettings, onStatus, inputDir, onAction, onController }) {
-    Object.assign(this, { preload, url, getSettings, setSettings, onStatus, inputDir, onAction, onController });
+  constructor({ preload, url, getSettings, setSettings, onStatus, inputDir, onAction, onController, notice }) {
+    Object.assign(this, { preload, url, getSettings, setSettings, onStatus, inputDir, onAction, onController, notice });
     this.vr = new OpenVR();
     this.status = OpenVR.runtimeInstalled() ? 'waiting for SteamVR' : 'SteamVR not installed';
     this.wins = {}; this.frames = {}; this.h = {}; this.sent = {};
@@ -56,7 +94,10 @@ class VRManager {
     this.lastTry = 0;
     this.alpha = 1; this.facing = false;
   }
-  start() { this.timer = setInterval(() => this.tick(), 33); }
+  start() {
+    this.timer = setInterval(() => this.tick(), 33);
+    this.fastTimer = setInterval(() => this.fast(), 11); // controllers, the pointer and following your view: smooth motion
+  }
   /** the dashboard thumbnail (the app icon you picked) */
   setThumb(p) { this.thumbIcon = p; try { if (this.vr.connected && this.h?.thumb) this.vr.ov.SetOverlayFromFile(this.h.thumb, p); } catch { /* SteamVR went away */ } }
   setStatus(s) { if (s !== this.status) { this.status = s; this.onStatus(s); } }
@@ -90,10 +131,157 @@ class VRManager {
         const type = detectController(this.vr);
         if (type && type !== this.controllerType) { this.controllerType = type; this.onController?.(type); }
       }
-      for (const a of this.vr.pressedActions()) this.onAction?.(a);
       if (ROLE[mode]) this.wristFade();
     } catch (e) { this.teardown(); this.setStatus('error: ' + e.message); }
   }
+
+  fast() {
+    if (!this.vr.connected || !this.h.subs) return;
+    try {
+      const mode = this.getSettings().subtitles.mode;
+      if (this.vr.updateInput()) {
+        for (const a of this.vr.pressedActions()) this.onAction?.(a);
+      }
+      let ev; while ((ev = this.vr.nextOverlayEvent(this.h.subs))) this.subsInput(ev);
+      if (this.vr.actions) this.pointer(mode);
+      this.follow(mode);
+      this.pushFrame('subs', this.h.subs); // as soon as it's drawn, so scrolling looks smooth
+    } catch (e) { console.warn('VR pointer:', e.message); }
+  }
+
+  /* ---- My Toolbox's own pointer: point a hand at the wrist or pinned panel, pull the trigger to click,
+     hold it 3 s to pick the panel up, move it, let go to put it there (SteamVR's laser only works in its dashboard) ---- */
+  panelSize(s) { const w = ROLE[s.mode] ? WRIST_WIDTH[s.size] || WRIST_WIDTH.m : SUB_WIDTH[s.size] || SUB_WIDTH.m; return [w, w * SUBS.h / SUBS.w]; }
+  panelMatrix(s) {
+    if (ROLE[s.mode]) { const ctrl = this.handIndex >= 0 ? this.vr.pose(this.handIndex) : null; return ctrl ? mul(ctrl, wristTransform(s, s.mode)) : null; }
+    return s.mode === 'pinned' && s.pinned ? new Float32Array(s.pinned) : null;
+  }
+  pointer(mode) {
+    const s = this.getSettings().subtitles, vr = this.vr, wc = this.wins.subs?.webContents, now = Date.now();
+    if (!wc || wc.isDestroyed()) return;
+    if (this.grab) { // carrying the panel: it moves with the controller that picked it up
+      const g = this.grab, C = vr.pose(g.device);
+      if (C) { g.M = mul(C, g.rel); vr.ov.SetOverlayTransformAbsolute(this.h.subs, ORIGIN_STANDING, g.M); }
+      const let_go = g.released || (!this.steamLaser && !vr.held('ptr_click_' + g.hand));
+      if (let_go || now - g.t > 60000) this.drop();
+      return;
+    }
+    const panel = (ROLE[mode] || mode === 'pinned') && this.alpha > 0.5 ? this.panelMatrix(s) : null;
+    let hit = null;
+    if (panel) {
+      const [w, h] = this.panelSize(s);
+      for (const hand of ROLE[mode] ? [mode === 'left' ? 'right' : 'left'] : ['left', 'right']) { // not the hand it's on
+        const A = vr.aimPose('ptr_aim_' + hand), r = A && rayHit(A, panel, w, h);
+        if (r && (!hit || r.t < hit.t)) hit = { ...r, hand };
+      }
+    }
+    // While you point at the panel, SteamVR's own laser takes over: the game doesn't get the trigger, and SteamVR
+    // sends the clicks (subsInput). It goes back to the game a moment after you point away.
+    if (hit) { this.lastHit = now; this.lastHitHand = hit.hand; }
+    // while you point at it, the left stick scrolls it; further = faster
+    const pointing = this.lastHitHand && now - (this.lastHit || 0) < 400 && this.ptr;
+    const st = pointing ? vr.stick('ptr_stick_left') : null;
+    this.ownStick = !!st; // read the stick ourselves; SteamVR's scroll events are only the fallback
+    if (st && Math.abs(st.y) > 0.15) {
+      const y = (Math.abs(st.y) - 0.15) / 0.85 * Math.sign(st.y);
+      wc.sendInputEvent({ type: 'mouseWheel', ...this.ptr, deltaX: 0, deltaY: y * 30, canScroll: true });
+    }
+    this.setInteractive(!!panel && (now - (this.lastHit || 0) < 400 || now - (this.lastSteamEv || 0) < 400 || !!this.press));
+    if (this.press && now - this.press.t >= HOLD_MS) return this.startGrab(panel);
+    if (this.steamLaser) return; // SteamVR's laser is doing the clicking
+    // without SteamVR's laser (it hasn't sent anything yet): our own pointer clicks
+    if (!hit) return this.pointerOff();
+    const x = Math.round(hit.u * SUBS.w), y = Math.round(hit.v * SUBS.h);
+    wc.sendInputEvent({ type: 'mouseMove', x, y });
+    this.ptr = { x, y };
+    const down = vr.held('ptr_click_' + hit.hand);
+    if (down && !this.press) { this.press = { device: vr.controllerIndex(ROLE[hit.hand]), t: now }; wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 }); }
+    else if (!down && this.press) { wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 }); this.press = null; }
+  }
+  /** Mouse events from SteamVR's laser on the subtitles panel. */
+  subsInput(ev) {
+    const wc = this.wins.subs?.webContents;
+    if (!wc || wc.isDestroyed()) return;
+    if (ev.type === EV.ScrollSmooth || ev.type === EV.ScrollDiscrete) { // the thumbstick
+      const d = Math.max(-120, Math.min(120, ev.y * 30)); // the further you push, the faster it goes
+      if (this.ptr && Math.abs(d) > 0.5 && !this.ownStick) wc.sendInputEvent({ type: 'mouseWheel', ...this.ptr, deltaX: 0, deltaY: d, canScroll: true });
+      return;
+    }
+    if (![EV.MouseMove, EV.MouseButtonDown, EV.MouseButtonUp].includes(ev.type)) return;
+    this.steamLaser = true; this.lastSteamEv = Date.now();
+    const x = Math.round(ev.x), y = Math.round(SUBS.h - ev.y); // OpenVR's origin is bottom-left
+    this.ptr = { x, y };
+    if (ev.type === EV.MouseMove) return wc.sendInputEvent({ type: 'mouseMove', x, y });
+    if (ev.type === EV.MouseButtonDown) {
+      this.press = { device: ev.device, t: Date.now() };
+      return wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    }
+    if (this.grab) { this.grab.released = true; return; }
+    this.press = null;
+    wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+  }
+  setInteractive(on) {
+    if (on === !!this.interactive) return;
+    this.interactive = on;
+    this.vr.ov.SetOverlayInputMethod(this.h.subs, on ? 1 : 0);
+    this.vr.ov.SetOverlayFlag(this.h.subs, FLAG.MakeOverlaysInteractiveIfVisible, on);
+    this.vr.ov.SetOverlayFlag(this.h.subs, FLAG.SendVRSmoothScrollEvents, on);
+  }
+  startGrab(panel) {
+    const p = this.press, wc = this.wins.subs.webContents, vr = this.vr;
+    this.press = null;
+    // the controller that clicked; SteamVR doesn't always say, so then the hand you're pointing with
+    let device = p.device >= 0 && p.device < 64 && p.device !== 0 ? p.device : -1;
+    if (device < 0) { const s = this.getSettings().subtitles; device = vr.controllerIndex(ROLE[this.lastHitHand || (s.mode === 'left' ? 'right' : 'left')]); }
+    const C = device >= 0 ? vr.pose(device) : null;
+    if (!panel || !C) return;
+    if (this.ptr) wc.sendInputEvent({ type: 'mouseUp', ...this.ptr, button: 'left', clickCount: 1 }); // the page ignores this as a click (held too long)
+    const hand = device === vr.controllerIndex(ROLE.left) ? 'left' : 'right';
+    this.grab = { device, hand, rel: mul(inv(C), panel), mode: this.getSettings().subtitles.mode, M: panel, t: Date.now() };
+    this.setAlpha(1);
+    this.notice?.('Moving the panel: let go of the trigger to put it there');
+  }
+  pointerOff() {
+    const wc = this.wins.subs?.webContents;
+    if (this.ptr && wc && !wc.isDestroyed()) {
+      if (this.press) wc.sendInputEvent({ type: 'mouseUp', ...this.ptr, button: 'left', clickCount: 1 });
+      wc.sendInputEvent({ type: 'mouseLeave', ...this.ptr });
+    }
+    this.ptr = null; this.press = null;
+  }
+  drop() {
+    const g = this.grab; this.grab = null;
+    if (ROLE[g.mode]) {
+      const ctrl = this.handIndex >= 0 ? this.vr.pose(this.handIndex) : null;
+      if (ctrl) this.setSettings({ subtitles: { wristPose: { [g.mode]: Array.from(mul(inv(ctrl), g.M)) } } });
+    } else this.setSettings({ subtitles: { pinned: Array.from(g.M) } });
+    this.notice?.('Panel placed');
+    this.place();
+  }
+
+  /* ---- subtitles / closed captions in your view: they ignore small head movements, and when you turn further
+     they wait a moment, then glide after you ---- */
+  follow(mode) {
+    const s = this.getSettings().subtitles; // in your view; also "pinned" until you've pinned it somewhere
+    if (ROLE[mode] || mode === 'off' || (mode === 'pinned' && s.pinned)) { this.anchor = null; return; }
+    const hmd = this.vr.pose(HMD);
+    if (!hmd) return;
+    const f = norm(col(hmd, 2).map(v => -v)), p = col(hmd, 3), now = Date.now(), a = this.anchor;
+    if (!a) { this.anchor = { f, p, moving: false, since: 0, t: now }; return this.setFollow(); }
+    const dt = Math.min(0.1, (now - a.t) / 1000); a.t = now;
+    const ang = Math.acos(Math.max(-1, Math.min(1, dot(a.f, f)))) * 180 / Math.PI, dist = len(sub(p, a.p));
+    if (!a.moving) {
+      if (ang > FOLLOW_DEG || dist > FOLLOW_M) { a.since = a.since || now; if (now - a.since > FOLLOW_DELAY) a.moving = true; }
+      else a.since = 0;
+    }
+    if (a.moving) {
+      const k = 1 - Math.exp(-dt * FOLLOW_SPEED);
+      a.f = norm(lerp(a.f, f, k)); a.p = lerp(a.p, p, k);
+      if (ang < 1.5 && dist < 0.02) { a.moving = false; a.since = 0; }
+      this.setFollow();
+    }
+  }
+  setFollow() { this.vr.ov.SetOverlayTransformAbsolute(this.h.subs, ORIGIN_STANDING, mul(upright(this.anchor.f, this.anchor.p), rotX(VIEW_TILT, VIEW_OFFSET))); }
 
   setup() {
     const vr = this.vr;
@@ -110,6 +298,7 @@ class VRManager {
     if (icon) vr.ov.SetOverlayFromFile(d.thumb, icon);
 
     this.h.subs = vr.createOverlay('mytoolbox.subtitles', 'My Toolbox subtitles');
+    vr.ov.SetOverlayMouseScale(this.h.subs, new Float32Array([SUBS.w, SUBS.h])); // for SteamVR's laser while you point at it
     this.wins.dash = this.offscreen(this.url + '?vr=1', DASH.w, DASH.h, 'dash', false);
     this.wins.subs = this.offscreen(this.url.replace('index.html', 'subtitles.html'), SUBS.w, SUBS.h, 'subs', true);
     this.place();
@@ -119,7 +308,7 @@ class VRManager {
   // VR controller binds (vrinput.js): if they can't be set up, the rest of the overlay still works
   setupInput() {
     if (!this.inputDir) return;
-    try { const { file } = writeManifest(this.inputDir, this.getSettings().vrbinds); this.vr.setupActions(file, SET, Object.keys(ACTIONS)); this.inputError = null; }
+    try { const { file } = writeManifest(this.inputDir, this.getSettings().vrbinds); this.vr.setupActions(file, SET, [...Object.keys(ACTIONS), ...Object.keys(POINTER)]); this.inputError = null; }
     catch (e) { this.inputError = e.message; console.warn('controller binds unavailable:', e.message); }
   }
   /** New controller binds: SteamVR reads binding files when an app connects, so reconnect if they changed. */
@@ -135,7 +324,7 @@ class VRManager {
       width: w, height: h, show: false, frame: false, transparent, backgroundColor: transparent ? '#00000000' : '#14161b',
       webPreferences: { offscreen: true, preload: this.preload, contextIsolation: true, sandbox: true, backgroundThrottling: false, zoomFactor: 1 },
     });
-    win.webContents.setFrameRate(20);
+    win.webContents.setFrameRate(name === 'subs' ? 60 : 20); // the subtitles panel scrolls and fades: smooth
     win.webContents.on('paint', (_e, _dirty, img) => { this.frames[name] = img; });
     win.loadURL(url);
     return win;
@@ -184,7 +373,9 @@ class VRManager {
   place() {
     if (!this.vr.connected || !this.h.subs) return;
     const s = this.getSettings().subtitles, ov = this.vr.ov, h = this.h.subs;
+    if (this.grab && this.grab.mode !== s.mode) this.grab = null; // switched mode while carrying it
     if (s.mode === 'off') { ov.HideOverlay(h); return; }
+    if (this.grab) return; // you're carrying it
     const wrist = !!ROLE[s.mode];
     ov.SetOverlayWidthInMeters(h, wrist ? WRIST_WIDTH[s.size] || WRIST_WIDTH.m : SUB_WIDTH[s.size] || SUB_WIDTH.m);
     if (wrist) {
@@ -196,7 +387,8 @@ class VRManager {
     } else {
       this.setAlpha(1);
       if (s.mode === 'pinned' && s.pinned) ov.SetOverlayTransformAbsolute(h, ORIGIN_STANDING, new Float32Array(s.pinned));
-      else ov.SetOverlayTransformTrackedDeviceRelative(h, HMD, rotX(8, [0, -0.3, -1.3])); // low in your view, like film subtitles
+      else if (this.anchor) this.setFollow(); // in your view: follow() moves it
+      else this.follow(s.mode);
     }
     ov.ShowOverlay(h);
   }
@@ -210,7 +402,7 @@ class VRManager {
   /* ---- wrist: show the card only while it faces your eyes (turn your palm toward you to read it) ---- */
   wristFade() {
     const s = this.getSettings().subtitles;
-    if (!s.faceOnly || this.handIndex < 0) return this.setAlpha(1);
+    if (!s.faceOnly || this.handIndex < 0 || this.grab) return this.setAlpha(1);
     const ps = this.vr.poses(this.handIndex + 1), hmd = ps[HMD], ctrl = ps[this.handIndex];
     if (!hmd || !ctrl) return;
     const m = mul(ctrl, wristTransform(s, s.mode));
@@ -236,7 +428,7 @@ class VRManager {
 
   teardown() {
     for (const k of Object.keys(this.wins)) { try { this.wins[k].destroy(); } catch { /* gone */ } }
-    this.wins = {}; this.frames = {}; this.sent = {}; this.alpha = 1;
+    this.wins = {}; this.frames = {}; this.sent = {}; this.alpha = 1; this.anchor = null; this.grab = null; this.ptr = null; this.press = null; this.interactive = false; this.steamLaser = false;
     if (this.vr.connected) {
       for (const k of ['dash', 'subs']) if (this.h[k]) this.vr.destroy(this.h[k]);
       this.vr.shutdown();
@@ -245,7 +437,7 @@ class VRManager {
     this.d3d = null;
     this.h = {};
   }
-  stop() { clearInterval(this.timer); this.teardown(); }
+  stop() { clearInterval(this.timer); clearInterval(this.fastTimer); this.teardown(); }
 }
 
-module.exports = { VRManager, ident, wristTransform, mul, col };
+module.exports = { VRManager, ident, wristTransform, mul, col, inv, rayHit, upright };

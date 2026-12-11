@@ -14,7 +14,7 @@ const CUMULATIVE_SIZE = 112, TIMING_SIZE = 192; // Compositor_CumulativeStats / 
 
 const EV = { MouseMove: 300, MouseButtonDown: 301, MouseButtonUp: 302, ScrollDiscrete: 305, ScrollSmooth: 309, Quit: 700 };
 const APP = { Overlay: 2, Background: 3 };
-const FLAG = { SendVRDiscreteScrollEvents: 1 << 6, SendVRSmoothScrollEvents: 1 << 17 };
+const FLAG = { SendVRDiscreteScrollEvents: 1 << 6, MakeOverlaysInteractiveIfVisible: 1 << 16, SendVRSmoothScrollEvents: 1 << 17 };
 const ORIGIN_STANDING = 1;
 
 function libPath() {
@@ -80,6 +80,8 @@ proto('GetActionSetHandle', 'int (const char *name, _Out_ uint64 *h)');
 proto('GetActionHandle', 'int (const char *name, _Out_ uint64 *h)');
 proto('UpdateActionState', 'int (uint8 *sets, uint32 size, uint32 count)');
 proto('GetDigitalActionData', 'int (uint64 action, uint8 *data, uint32 size, uint64 restrict)');
+proto('GetAnalogActionData', 'int (uint64 action, uint8 *data, uint32 size, uint64 restrict)');
+proto('GetPoseActionDataForNextFrame', 'int (uint64 action, int origin, uint8 *data, uint32 size, uint64 restrict)');
 
 function bindTable(iface) {
   const { version, slots, count } = TABLES[iface];
@@ -194,20 +196,46 @@ class OpenVR {
     for (const n of names) { const h = [0n]; this.input.GetActionHandle(setName + '/in/' + n, h); actions[n] = BigInt(h[0]); }
     this.actionSet = BigInt(sh[0]); this.actions = actions;
     this.activeSet = Buffer.alloc(32); this.activeSet.writeBigUInt64LE(this.actionSet, 0);
-    this.digital = Buffer.alloc(24);
+    this.digital = Buffer.alloc(24); this.poseBuf = Buffer.alloc(96);
     return actions;
   }
-  /** Names of the actions that were just pressed (rising edge) since the last call. */
+  /** Reads the controllers once; call before pressedActions / held / aimPose. */
+  updateInput() { return !!(this.input && this.actions) && !this.input.UpdateActionState(this.activeSet, 32, 1); }
+  /** Names of the bind actions that were just pressed (rising edge) at the last updateInput. */
   pressedActions() {
     if (!this.input || !this.actions) return [];
-    if (this.input.UpdateActionState(this.activeSet, 32, 1)) return [];
     const out = [];
     for (const [n, h] of Object.entries(this.actions)) {
-      if (this.input.GetDigitalActionData(h, this.digital, 24, 0n)) continue;
+      if (n.startsWith('ptr_') || this.input.GetDigitalActionData(h, this.digital, 24, 0n)) continue;
       const active = this.digital[0], state = this.digital[16], changed = this.digital[17];
       if (active && state && changed) out.push(n);
     }
     return out;
+  }
+  /** Whether a button action is held down right now. */
+  held(name) {
+    const h = this.actions?.[name];
+    if (h == null || this.input.GetDigitalActionData(h, this.digital, 24, 0n)) return false;
+    return !!(this.digital[0] && this.digital[16]);
+  }
+  /** A joystick / trackpad action: { x, y } from -1 to 1, or null when it isn't available. */
+  stick(name) {
+    const h = this.actions?.[name];
+    if (h == null) return null;
+    const b = this.analogBuf || (this.analogBuf = Buffer.alloc(48));
+    // InputAnalogActionData_t is 48 bytes in 64-bit builds (44 + padding); older runtimes may want exactly 44
+    if (this.input.GetAnalogActionData(h, b, this.analogSize || 48, 0n)) {
+      if (this.analogSize) return null;
+      this.analogSize = 44; if (this.input.GetAnalogActionData(h, b, 44, 0n)) return null;
+    } else this.analogSize = this.analogSize || 48;
+    return b[0] ? { x: b.readFloatLE(16), y: b.readFloatLE(20) } : null;
+  }
+  /** A pose action (where a hand points: its "tip" pose) as a 3x4 matrix in standing space, or null. */
+  aimPose(name) {
+    const h = this.actions?.[name], b = this.poseBuf;
+    if (h == null || this.input.GetPoseActionDataForNextFrame(h, ORIGIN_STANDING, b, 96, 0n)) return null;
+    if (!b[0] || !b[16 + 76]) return null; // bActive, bPoseIsValid
+    return new Float32Array(b.buffer.slice(b.byteOffset + 16, b.byteOffset + 64));
   }
   controllerIndex(role) { const i = this.sys.GetTrackedDeviceIndexForControllerRole(role); return i >= 64 ? -1 : i; }
 }
