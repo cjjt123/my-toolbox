@@ -1,7 +1,8 @@
 // Sleep mode: put the PC to sleep once you've been away (AFK) for a while, and/or when a sleep timer runs out.
 // While either is on, Windows' own sleep timer is held off (in VR it can't tell you're playing) — My Toolbox decides.
 // Away means: no keyboard, mouse or game controller use, you haven't spoken into the mic, and (in VR) the headset hasn't moved.
-// A minute before sleeping it warns you; for AFK any of those cancels it, the timer only stops when set to Off.
+// A minute before sleeping it warns you; any of those cancels it. The sleep timer starts over every time you do any of
+// those (talking only when the mic isn't ignored), so it sleeps once you've been away for the whole time you picked.
 const { powerSaveBlocker, powerMonitor } = require('electron');
 const { execFile } = require('child_process');
 const gamepads = require('./gamepads');
@@ -57,11 +58,13 @@ class SleepMode {
       }
     }
     if (this.timerEnd) {
-      const left = Math.max(0, Math.round((this.timerEnd - Date.now()) / 1000));
-      if (left > WARN_S) state.timerMin = Math.ceil(left / 60); // the window only needs minutes until the last one
+      // counts from whichever came last: picking the time, or the last thing you did
+      const since = Math.min(away, (Date.now() - (this.timerEnd - this.timerMin * 60000)) / 1000);
+      const left = Math.max(0, Math.round(this.timerMin * 60 - since));
+      if (left > WARN_S) { state.timerMin = Math.ceil(left / 60); if (this.timerWarned) { this.timerWarned = false; this.notice?.('💤 Sleep timer started over'); } }
       else {
         state.timerSec = left; this.timerWarned = true;
-        if (left % 10 === 0 || left <= 5) this.notice?.(`💤 Sleep timer: going to sleep in ${left} s`);
+        if (left % 10 === 0 || left <= 5) this.notice?.(`💤 Sleep timer: going to sleep in ${left} s — move or press a key to stay`);
         if (left <= 0) return this.sleep();
       }
     }
