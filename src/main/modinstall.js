@@ -56,6 +56,14 @@ function hasPackage(d) {
 
 // ---- any Unity game ----
 const SKIP = /^(ovr toolkit|vrchat|steamvr)$/i; // tools and games that must never get it
+// games whose chat the link can't send into yet: they keep the typed-in way, and BepInEx My Toolbox added is taken out
+const NO_LINK = /^(big walk)$/i;
+// what the BepInEx zips put in a game folder
+const BEPINEX_FILES = ['.doorstop_version', 'changelog.txt', 'doorstop_config.ini', 'dotnet', 'winhttp.dll', 'BepInEx'];
+function takeOut(dir) {
+  if (!fs.existsSync(path.join(dir, 'BepInEx', MARK))) return; // only BepInEx My Toolbox added itself
+  for (const n of BEPINEX_FILES) fs.rmSync(path.join(dir, n), { recursive: true, force: true });
+}
 const ANTI_CHEAT = /easyanticheat|battleye|start_protected_game|_be\.exe$|^beservice|gameguard|xigncode|nprotect|mhyprot|vanguard|equ8|punkbuster|anti.?cheat/i;
 // 64 or 32 from the .exe's header (0 when it can't be read)
 const bits = exe => { try { const b = fs.readFileSync(exe).subarray(0, 4096); const m = b.readUInt16LE(b.readUInt32LE(0x3c) + 4); return m === 0x8664 ? 64 : m === 0x14c ? 32 : 0; } catch { return 0; } };
@@ -70,7 +78,7 @@ function unityGames() {
     const common = path.join(lib, 'steamapps', 'common');
     let dirs; try { dirs = fs.readdirSync(common); } catch { continue; }
     for (const name of dirs) {
-      if (listed.has(name.toLowerCase()) || SKIP.test(name)) continue;
+      if (listed.has(name.toLowerCase()) || SKIP.test(name) || NO_LINK.test(name)) continue;
       const dir = path.join(common, name);
       let names; try { names = fs.readdirSync(dir); } catch { continue; }
       const il2cpp = names.includes('GameAssembly.dll');
@@ -157,6 +165,15 @@ function ensure() {
       const first = !fs.existsSync(pluginDll(g.dir));
       if (putPlugin(g.dir, src, g) && first) added.push(running(g.exe) ? g.name + ' (it started while this was going in, so start it again)' : g.name);
     } catch { /* in use or no access: next time */ }
+  }
+  // games the link doesn't work in yet: back to how they were (when not running)
+  for (const lib of steamLibraries()) {
+    const common = path.join(lib, 'steamapps', 'common');
+    let dirs; try { dirs = fs.readdirSync(common); } catch { continue; }
+    for (const name of dirs.filter(n => NO_LINK.test(n))) {
+      const dir = path.join(common, name);
+      try { if (fs.existsSync(path.join(dir, 'BepInEx', MARK)) && !fs.readdirSync(dir).some(n => exes.has(n.toLowerCase()))) takeOut(dir); } catch { /* in use: next time */ }
+    }
   }
   // .NET games you said yes to: keep their plugin up to date
   for (const d of dotnetYes) {
