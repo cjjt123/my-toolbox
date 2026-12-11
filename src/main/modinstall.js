@@ -2,8 +2,8 @@
 // itself, with nothing to click: in the game folder (launching from Steam) and in every Thunderstore Mod Manager /
 // r2modman / Gale profile for it (launching "modded", which uses the profile's own BepInEx).
 // BepInEx 5 (shipped in resources/bepinex) is added wherever it's missing. Never while the game is running.
-// Any other Unity game: once My Toolbox has seen you play it, it gets the mod too (its game folder, the next time the
-// game isn't running), so what you say goes into its chat box without opening it. Only 64-bit Mono Unity games (the
+// Every other Unity game on this PC gets the mod too (its game folder, whenever the game isn't running), so what you
+// say goes into its chat box without opening it, from the first time you play it. Only 64-bit Mono Unity games (the
 // kind BepInEx 5 loads into), never one with anti-cheat, another mod loader, or on the skip list.
 const fs = require('fs');
 const path = require('path');
@@ -105,8 +105,8 @@ function putPlugin(d, src, fresh) {
 }
 
 /** sets up (or updates) the mod everywhere it belongs; quiet, and skips games that are running.
- *  dataDir: where the Unity games you've played are remembered. Returns the games that just got it for the first time. */
-function ensure({ dataDir } = {}) {
+ *  Returns the games that just got it for the first time. */
+function ensure() {
   const src = vendorDir(); if (!src || process.platform !== 'win32') return [];
   const fresh = fs.readFileSync(path.join(src, 'MyToolboxLink.dll'));
   const added = [];
@@ -119,18 +119,12 @@ function ensure({ dataDir } = {}) {
       } catch { /* in use or no access: next time */ }
     }
   }
-  // any other Unity game you've played while My Toolbox was open
-  if (dataDir) {
-    const file = path.join(dataDir, 'unity-chat-games.json');
-    let played = []; try { played = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* none yet */ }
-    const games = unityGames(), exes = runningExes(), before = played.length;
-    for (const g of games) if (exes.has(g.exe.toLowerCase()) && !played.includes(g.dir)) played.push(g.dir);
-    if (played.length !== before) try { fs.writeFileSync(file, JSON.stringify(played, null, 2)); } catch { /* ignore */ }
-    for (const g of games) {
-      if (!played.includes(g.dir) || exes.has(g.exe.toLowerCase())) continue;
-      try { const first = !fs.existsSync(pluginDll(g.dir)); if (putPlugin(g.dir, src, fresh) && first) added.push(g.name); }
-      catch { /* in use or no access: next time */ }
-    }
+  // every other Unity game on this PC (each one the next time it isn't running)
+  const exes = runningExes();
+  for (const g of unityGames()) {
+    if (exes.has(g.exe.toLowerCase())) continue;
+    try { const first = !fs.existsSync(pluginDll(g.dir)); if (putPlugin(g.dir, src, fresh) && first) added.push(g.name); }
+    catch { /* in use or no access: next time */ }
   }
   return added;
 }

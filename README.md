@@ -16,7 +16,7 @@ Live captions and translation for games, in VR and on the desktop. My Toolbox li
 - **Focus on who's in front of me.** When several people talk at once, it keeps mostly the voice of the person you're facing, using the game's stereo sound.
 - **Your voice to the game's chat.** Speak and your words appear in the chatbox (games with an OSC chatbox, such as VRChat), or are typed into the chat of other games. Turn on translation and only the translation is sent.
 - **Captions inside games.** In exclusive fullscreen through RivaTuner (RTSS) if you have it, or with a small caption add-on in games that have no anti-cheat. It checks for anti-cheat first and never touches a game that has it.
-- **Game chat mods.** Once you've played a Unity game with My Toolbox open, it adds a small BepInEx plugin to that game (never to games with anti-cheat), so what you say goes straight into the game's chat without opening the chat box, and you keep moving. It finds the chat in many Unity games, not every one. There's also a Vintage Story mod.
+- **Game chat mods.** It adds a small BepInEx plugin to the Unity games on your PC by itself (never to games with anti-cheat), so what you say goes straight into the game's chat without opening the chat box, and you keep moving. It finds the chat in many Unity games, not every one. There's also a Vintage Story mod.
 - **Key binds** that work while the game has focus, and a **Stats** page (GPU, VRAM, temperatures, CPU and RAM, SteamVR frame timing) with plain-language hints.
 
 ## How it hears and translates

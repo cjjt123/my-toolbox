@@ -670,12 +670,12 @@ app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('before-quit', () => { app.isQuitting = true; rtss.enable(false); asr?.stop(); stats?.stop(); gameAudio?.stop(); gameChat.stop(); gameLink.stop(); sleepMode?.stop(); if (display) { display.restore(); try { fsSync.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 2)); } catch { /* ignore */ } } ingame?.stop(); vrm?.stop(); });
 app.whenReady().then(() => {
   gameLink.start();
-  // built-in BepInEx: supported games, their mod-manager profiles, and any Unity game you've played get the mod by
+  // built-in BepInEx: supported games, their mod-manager profiles, and every other Unity game get the mod by
   // themselves (modinstall.js)
   const ensureMods = () => {
     try {
-      const added = gameMods.ensure({ dataDir: app.getPath('userData') });
-      if (added.length) notice('🔗 Chat link added to ' + added.join(', ') + ': next time you play, what you say goes into its chat while you keep moving.');
+      const added = gameMods.ensure();
+      if (added.length) notice('🔗 Chat link added to ' + (added.length > 3 ? added.length + ' Unity games' : added.join(', ')) + ': what you say goes into their chat while you keep moving.');
     } catch { /* ignore */ }
   };
   setTimeout(ensureMods, 5000); setInterval(ensureMods, 120000);

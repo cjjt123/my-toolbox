@@ -8,7 +8,7 @@ Here's what it does right now:
 - Focus on who's in front of me: picks out the person you're looking at when lots of people talk at once
 - Voice to chat: say something and it's typed into the game's chat (or VRChat's chatbox), translated if you want
 - Captions inside games: shows them in fullscreen games too, through RivaTuner
-- Chat mods: sends your speech straight into the chat of many Unity games without opening the chat box, so you keep moving while it types. It adds itself to a game once you've played it with My Toolbox open (never to games with anti-cheat). It can't find the chat in every Unity game yet, and it also works in Vintage Story, with more games to come
+- Chat mods: sends your speech straight into the chat of many Unity games without opening the chat box, so you keep moving while it types. It adds itself to your Unity games by itself (never to games with anti-cheat). It can't find the chat in every Unity game yet, and it also works in Vintage Story, with more games to come
 - Key binds and VR controller binds: turn your mic, listening and captions on or off without leaving the game
 - Sleep mode (VR and desktop): puts your PC to sleep once you've been away for a while. It counts you as away when there's no keyboard, mouse or controller input, no talking (you can tell it to ignore your mic), and in VR, no headset movement. You get a one-minute countdown first, and doing anything cancels it. There's also a sleep timer that starts over whenever you're active.
 
