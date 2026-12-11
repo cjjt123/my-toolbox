@@ -1,6 +1,6 @@
 # My Toolbox Link
 
-Links R.E.P.O. to **My Toolbox**, a free speech-to-text and translation app for games. What you say goes straight into the game's chat, so your character says it out loud. There are no key presses, so you keep moving while you talk.
+Links Unity games (tested in R.E.P.O.) to **My Toolbox**, a free speech-to-text and translation app for games. What you say goes straight into the game's chat, so your character says it out loud. There are no key presses, so you keep moving while you talk.
 
 ## How to use it
 
