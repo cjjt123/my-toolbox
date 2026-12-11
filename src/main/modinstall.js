@@ -1,10 +1,13 @@
 // Built-in BepInEx: My Toolbox keeps the My Toolbox Link sister mod in every supported Unity game on this PC by
 // itself, with nothing to click: in the game folder (launching from Steam) and in every Thunderstore Mod Manager /
 // r2modman / Gale profile for it (launching "modded", which uses the profile's own BepInEx).
-// BepInEx 5 (shipped in resources/bepinex) is added wherever it's missing. Never while the game is running.
+// BepInEx (shipped in resources/bepinex) is added wherever it's missing. Never while the game is running.
 // Every other Unity game on this PC gets the mod too (its game folder, whenever the game isn't running), so what you
-// say goes into its chat box without opening it, from the first time you play it. Only 64-bit Mono Unity games (the
-// kind BepInEx 5 loads into), never one with anti-cheat, another mod loader, or on the skip list.
+// say goes into its chat without opening the chat box, from the first time you play it:
+//  - Mono Unity games (64- or 32-bit): BepInEx 5 and MyToolboxLink.dll;
+//  - IL2CPP Unity games (64- or 32-bit): BepInEx 6 and MyToolboxLink.IL2CPP.dll (the first start after that takes a
+//    minute or two longer while BepInEx 6 prepares the game).
+// Never one with anti-cheat, another mod loader, or on the skip list.
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -52,9 +55,12 @@ function hasPackage(d) {
 // ---- any Unity game ----
 const SKIP = /^(ovr toolkit|vrchat|steamvr)$/i; // tools and games that must never get it
 const ANTI_CHEAT = /easyanticheat|battleye|start_protected_game|_be\.exe$|^beservice|gameguard|xigncode|nprotect|mhyprot|vanguard|equ8|punkbuster|anti.?cheat/i;
-const is64 = exe => { try { const b = fs.readFileSync(exe).subarray(0, 4096); const pe = b.readUInt32LE(0x3c); return b.readUInt16LE(pe + 4) === 0x8664; } catch { return false; } };
+// 64 or 32 from the .exe's header (0 when it can't be read)
+const bits = exe => { try { const b = fs.readFileSync(exe).subarray(0, 4096); const m = b.readUInt16LE(b.readUInt32LE(0x3c) + 4); return m === 0x8664 ? 64 : m === 0x14c ? 32 : 0; } catch { return 0; } };
+const IL2CPP_ANTI_CHEAT = /CodeStage\.AntiCheat|EasyAntiCheat/;
 let scan = null, scanAt = 0;
-/** 64-bit Mono Unity games in the Steam libraries, without anti-cheat (looked up at most every 10 minutes) */
+/** Unity games in the Steam libraries, without anti-cheat (looked up at most every 10 minutes):
+ *  { name, dir, exe, il2cpp, bits } */
 function unityGames() {
   if (scan && Date.now() - scanAt < 600000) return scan;
   const listed = new Set(GAMES.map(g => g.steamDir.toLowerCase())), out = [];
@@ -65,13 +71,16 @@ function unityGames() {
       if (listed.has(name.toLowerCase()) || SKIP.test(name)) continue;
       const dir = path.join(common, name);
       let names; try { names = fs.readdirSync(dir); } catch { continue; }
-      const data = names.find(n => /_Data$/i.test(n) && fs.existsSync(path.join(dir, n, 'Managed', 'Assembly-CSharp.dll')));
-      if (!data || names.includes('GameAssembly.dll')) continue; // not Unity, or IL2CPP (BepInEx 5 can't load into it)
+      const il2cpp = names.includes('GameAssembly.dll');
+      const data = names.find(n => /_Data$/i.test(n) && fs.existsSync(il2cpp ? path.join(dir, n, 'il2cpp_data', 'Metadata', 'global-metadata.dat') : path.join(dir, n, 'Managed', 'Assembly-CSharp.dll')));
+      if (!data || !names.includes('UnityPlayer.dll')) continue; // not Unity
       const exe = names.find(n => n.toLowerCase() === data.slice(0, -5).toLowerCase() + '.exe');
-      if (!exe || !is64(path.join(dir, exe))) continue;
+      const b = exe && bits(path.join(dir, exe));
+      if (!b) continue;
       if (names.some(n => ANTI_CHEAT.test(n) || /^melonloader$/i.test(n))) continue;
-      try { if (fs.readdirSync(path.join(dir, data, 'Managed')).some(n => /^ACTk|codestage\.anticheat|anti.?cheat/i.test(n))) continue; } catch { continue; }
-      out.push({ name, dir, exe });
+      if (il2cpp) { try { if (IL2CPP_ANTI_CHEAT.test(fs.readFileSync(path.join(dir, data, 'il2cpp_data', 'Metadata', 'global-metadata.dat')).toString('latin1'))) continue; } catch { continue; } }
+      else { try { if (fs.readdirSync(path.join(dir, data, 'Managed')).some(n => /^ACTk|codestage\.anticheat|anti.?cheat/i.test(n))) continue; } catch { continue; } }
+      out.push({ name, dir, exe, il2cpp, bits: b });
     }
   }
   scan = out; scanAt = Date.now(); return out;
@@ -87,17 +96,32 @@ function running(exe) {
   catch { return false; }
 }
 
+// which BepInEx a folder has: 5 (Mono), 'il2cpp' (BepInEx 6 for IL2CPP), 'other' (some other kind), or null
+function loader(dir) {
+  const core = path.join(dir, 'BepInEx', 'core');
+  if (fs.existsSync(path.join(core, 'BepInEx.Preloader.dll'))) return 5;
+  if (fs.existsSync(path.join(core, 'BepInEx.Unity.IL2CPP.dll'))) return 'il2cpp';
+  return fs.existsSync(core) ? 'other' : null;
+}
 // BepInEx into a game folder or profile that doesn't have it (a profile gets the same files BepInExPack would add)
-function addBepInEx(dir, src) {
-  if (fs.existsSync(path.join(dir, 'BepInEx', 'core', 'BepInEx.Preloader.dll'))) return;
-  const zip = fs.readdirSync(src).find(f => /^BepInEx_win_x64_.*\.zip$/.test(f));
+function addBepInEx(dir, src, kind = { il2cpp: false, bits: 64 }) {
+  if (loader(dir)) return;
+  const arch = kind.bits === 32 ? 'x86' : 'x64';
+  const zip = fs.readdirSync(src).find(f => kind.il2cpp ? f.startsWith('BepInEx-Unity.IL2CPP-win-' + arch + '-6') && f.endsWith('.zip') : f.startsWith('BepInEx_win_' + arch + '_5') && f.endsWith('.zip'));
+  if (!zip) throw new Error('no BepInEx for this game');
   execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $env:TB_ZIP -DestinationPath $env:TB_DIR -Force'],
     { windowsHide: true, env: { ...process.env, TB_ZIP: path.join(src, zip), TB_DIR: dir } });
   fs.writeFileSync(path.join(dir, 'BepInEx', MARK), 'My Toolbox added BepInEx here, for the My Toolbox Link mod.\n');
 }
 
-function putPlugin(d, src, fresh) {
-  addBepInEx(d, src);
+// the right plugin for the BepInEx a folder has (null: one we don't make a plugin for)
+function pluginFor(d, src) {
+  const l = loader(d);
+  return l === 5 ? fs.readFileSync(path.join(src, 'MyToolboxLink.dll')) : l === 'il2cpp' ? fs.readFileSync(path.join(src, 'MyToolboxLink.IL2CPP.dll')) : null;
+}
+function putPlugin(d, src, kind) {
+  addBepInEx(d, src, kind);
+  const fresh = pluginFor(d, src); if (!fresh) return false;
   if (fs.existsSync(pluginDll(d)) && fs.readFileSync(pluginDll(d)).equals(fresh)) return false;
   fs.mkdirSync(path.dirname(pluginDll(d)), { recursive: true });
   fs.writeFileSync(pluginDll(d), fresh);
@@ -108,14 +132,13 @@ function putPlugin(d, src, fresh) {
  *  Returns the games that just got it for the first time. */
 function ensure() {
   const src = vendorDir(); if (!src || process.platform !== 'win32') return [];
-  const fresh = fs.readFileSync(path.join(src, 'MyToolboxLink.dll'));
   const added = [];
   for (const g of GAMES) {
     const dir = gameDir(g); if (!dir || running(g.exe)) continue;
     for (const d of [dir, ...(g.ts ? profiles(g) : [])]) {
       try {
         if (d !== dir && hasPackage(d)) { fs.rmSync(path.dirname(pluginDll(d)), { recursive: true, force: true }); continue; }
-        putPlugin(d, src, fresh);
+        putPlugin(d, src);
       } catch { /* in use or no access: next time */ }
     }
   }
@@ -123,10 +146,10 @@ function ensure() {
   const exes = runningExes();
   for (const g of unityGames()) {
     if (exes.has(g.exe.toLowerCase())) continue;
-    try { const first = !fs.existsSync(pluginDll(g.dir)); if (putPlugin(g.dir, src, fresh) && first) added.push(g.name); }
+    try { const first = !fs.existsSync(pluginDll(g.dir)); if (putPlugin(g.dir, src, g) && first) added.push(g.name); }
     catch { /* in use or no access: next time */ }
   }
   return added;
 }
 
-module.exports = { ensure, GAMES, unityGames };
+module.exports = { ensure, GAMES, unityGames, putPlugin };

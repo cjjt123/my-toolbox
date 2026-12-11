@@ -1,6 +1,10 @@
-// Builds the BepInEx sister mod (mods/bepinex) into vendor/bepinex/MyToolboxLink.dll, which My Toolbox ships and
-// installs into a game's BepInEx/plugins folder. Compiled against a Unity game's own libraries (R.E.P.O. by default,
-// or GAME_MANAGED=<game>_Data/Managed) and BepInEx 5 (vendor/bepinex/BepInEx_win_x64_*.zip).
+// Builds the BepInEx sister mod (mods/bepinex) twice, which My Toolbox ships and installs into a game's
+// BepInEx/plugins folder:
+//  - vendor/bepinex/MyToolboxLink.dll for Mono Unity games (BepInEx 5), compiled against a Unity game's own libraries
+//    (R.E.P.O. by default, or GAME_MANAGED=<game>_Data/Managed) and BepInEx 5 (vendor/bepinex/BepInEx_win_x64_5*.zip);
+//  - vendor/bepinex/MyToolboxLink.IL2CPP.dll for IL2CPP Unity games (BepInEx 6), compiled against an IL2CPP game that
+//    has run once with BepInEx 6 (its generated BepInEx/interop and bundled dotnet): Big Walk by default, or
+//    IL2CPP_GAME=<game folder>. Only Unity's own classes are used from there, so it works in every IL2CPP game.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,7 +15,7 @@ const mod = path.join(root, 'mods', 'bepinex');
 const vendor = path.join(root, 'vendor', 'bepinex');
 const managed = process.env.GAME_MANAGED || 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\REPO\\REPO_Data\\Managed';
 if (!fs.existsSync(path.join(managed, 'Assembly-CSharp.dll'))) throw new Error('Game libraries not found: set GAME_MANAGED');
-const zip = fs.readdirSync(vendor).find(f => /^BepInEx_win_x64_.*\.zip$/.test(f));
+const zip = fs.readdirSync(vendor).find(f => /^BepInEx_win_x64_5.*\.zip$/.test(f));
 if (!zip) throw new Error('BepInEx zip missing from vendor/bepinex');
 
 // BepInEx's own dlls, unpacked once into a temp folder for compiling against
@@ -37,6 +41,22 @@ execFileSync(path.join(dotnet, 'dotnet.exe'), [csc, '@' + rsp], { stdio: 'inheri
 fs.copyFileSync(dll, path.join(vendor, 'MyToolboxLink.dll'));
 fs.rmSync(bx, { recursive: true, force: true });
 console.log('built', path.join(vendor, 'MyToolboxLink.dll'));
+
+// the IL2CPP build: same source with IL2CPP defined, against .NET 6 (BepInEx 6's own runtime) and the game's wrappers
+const il2 = process.env.IL2CPP_GAME || 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Big Walk';
+const interop = path.join(il2, 'BepInEx', 'interop'), runtime = path.join(il2, 'dotnet'), core6 = path.join(il2, 'BepInEx', 'core');
+if (!fs.existsSync(path.join(interop, 'UnityEngine.CoreModule.dll'))) throw new Error('No IL2CPP game with BepInEx 6 run once: set IL2CPP_GAME');
+const refs6 = [
+  ...fs.readdirSync(runtime).filter(f => /^(System|Microsoft|mscorlib|netstandard).*\.dll$/i.test(f) && !/Native|DiaSym/i.test(f)).map(f => path.join(runtime, f)),
+  ...['BepInEx.Core', 'BepInEx.Unity.IL2CPP', 'BepInEx.Unity.Common', 'Il2CppInterop.Runtime', 'Il2CppInterop.Common', '0Harmony'].map(n => path.join(core6, n + '.dll')),
+  ...['UnityEngine', 'UnityEngine.CoreModule', 'Il2Cppmscorlib'].map(n => path.join(interop, n + '.dll')),
+].filter(p => fs.existsSync(p));
+const dll6 = path.join(out, 'MyToolboxLink.IL2CPP.dll'), rsp6 = path.join(out, 'csc6.rsp');
+fs.writeFileSync(rsp6, ['-target:library', '-nologo', '-optimize+', '-nostdlib+', '-noconfig', '-langversion:9', '-nullable:disable', '-define:IL2CPP',
+  `-out:"${dll6}"`, ...refs6.map(r => `-r:"${r}"`), ...sources.map(s => `"${s}"`)].join('\n'));
+execFileSync(path.join(dotnet, 'dotnet.exe'), [csc, '@' + rsp6], { stdio: 'inherit' });
+fs.copyFileSync(dll6, path.join(vendor, 'MyToolboxLink.IL2CPP.dll'));
+console.log('built', path.join(vendor, 'MyToolboxLink.IL2CPP.dll'));
 
 // The Thunderstore package (for Thunderstore Mod Manager / r2modman / Gale: "Import local mod", or upload to
 // thunderstore.io): manifest.json + icon.png (256x256) + README.md + the dll. The manager adds BepInExPack itself.
