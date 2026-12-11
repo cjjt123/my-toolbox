@@ -150,8 +150,13 @@ function ensure() {
   const exes = runningExes();
   for (const g of unityGames()) {
     if (exes.has(g.exe.toLowerCase())) continue;
-    try { const first = !fs.existsSync(pluginDll(g.dir)); if (putPlugin(g.dir, src, g) && first) added.push(g.name); }
-    catch { /* in use or no access: next time */ }
+    try {
+      const fresh = loader(g.dir) && pluginFor(g.dir, src);
+      if (fresh && fs.existsSync(pluginDll(g.dir)) && fs.readFileSync(pluginDll(g.dir)).equals(fresh)) continue; // up to date
+      if (running(g.exe)) continue; // started since the scan began: next time
+      const first = !fs.existsSync(pluginDll(g.dir));
+      if (putPlugin(g.dir, src, g) && first) added.push(running(g.exe) ? g.name + ' (it started while this was going in, so start it again)' : g.name);
+    } catch { /* in use or no access: next time */ }
   }
   // .NET games you said yes to: keep their plugin up to date
   for (const d of dotnetYes) {
