@@ -140,6 +140,30 @@ function putPlugin(d, src, kind) {
   return true;
 }
 
+// BepInEx that My Toolbox added only runs while My Toolbox is open: switched on in each of those games when it opens
+// (and every ensure), off when it quits. Games where you put BepInEx in yourself are never touched.
+function ourGames() {
+  const out = [];
+  for (const lib of steamLibraries()) {
+    const common = path.join(lib, 'steamapps', 'common');
+    let dirs; try { dirs = fs.readdirSync(common); } catch { continue; }
+    for (const n of dirs) if (fs.existsSync(path.join(common, n, 'BepInEx', MARK))) out.push(path.join(common, n));
+  }
+  return out;
+}
+function setActive(on) {
+  if (process.platform !== 'win32') return 0;
+  let n = 0;
+  for (const dir of ourGames()) {
+    const ini = path.join(dir, 'doorstop_config.ini');
+    try {
+      const t = fs.readFileSync(ini, 'utf8'), u = t.replace(/^(\s*enabled\s*=\s*)(true|false)/m, '$1' + on);
+      if (u !== t) { fs.writeFileSync(ini, u); n++; }
+    } catch { /* no ini or no access */ }
+  }
+  return n;
+}
+
 /** sets up (or updates) the mod everywhere it belongs; quiet, and skips games that are running.
  *  Returns the games that just got it for the first time. */
 function ensure() {
@@ -180,6 +204,7 @@ function ensure() {
     try { if (loader(d) === 'net') { const fresh = pluginFor(d, src); if (!fs.readFileSync(pluginDll(d)).equals(fresh)) fs.writeFileSync(pluginDll(d), fresh); } }
     catch { /* in use: next time */ }
   }
+  setActive(true); // switched on while My Toolbox is open (new ones come switched on)
   return added;
 }
 let dotnetYes = [];
@@ -245,4 +270,4 @@ function setupDotnet(g) {
   return launchOption(g);
 }
 
-module.exports = { ensure, GAMES, unityGames, putPlugin, dotnetGames, setupDotnet, launchOption, setDotnetYes };
+module.exports = { ensure, setActive, GAMES, unityGames, putPlugin, dotnetGames, setupDotnet, launchOption, setDotnetYes };

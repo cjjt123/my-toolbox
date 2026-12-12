@@ -1,7 +1,7 @@
 {
   "name": "my-toolbox",
   "productName": "My Toolbox",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "SteamVR overlay toolbox: speech to VRChat chatbox with translation, and translated subtitles of what others say.",
   "main": "src/main/main.js",
   "scripts": {

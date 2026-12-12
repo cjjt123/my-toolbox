@@ -681,7 +681,10 @@ async function backgroundUpdateCheck() {
 /* ---- start ---- */
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } }); // opening it again brings the window back
 app.on('will-quit', () => globalShortcut.unregisterAll());
-app.on('before-quit', () => { app.isQuitting = true; rtss.enable(false); asr?.stop(); stats?.stop(); gameAudio?.stop(); gameChat.stop(); gameLink.stop(); sleepMode?.stop(); if (display) { display.restore(); try { fsSync.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 2)); } catch { /* ignore */ } } ingame?.stop(); vrm?.stop(); });
+// BepInEx in your games only runs while My Toolbox is open: switched off when it quits or Windows signs out / shuts down
+const gameModsOff = () => { try { gameMods.setActive(false); } catch { /* ignore */ } };
+app.on('session-end', gameModsOff);
+app.on('before-quit', () => { gameModsOff(); app.isQuitting = true; rtss.enable(false); asr?.stop(); stats?.stop(); gameAudio?.stop(); gameChat.stop(); gameLink.stop(); sleepMode?.stop(); if (display) { display.restore(); try { fsSync.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 2)); } catch { /* ignore */ } } ingame?.stop(); vrm?.stop(); });
 app.whenReady().then(() => {
   gameLink.start();
   // built-in BepInEx: supported games, their mod-manager profiles, and every other Unity game get the mod by
@@ -697,7 +700,7 @@ app.whenReady().then(() => {
       if (added.length) notice('🔗 Chat link added to ' + (added.length > 3 ? added.length + ' Unity games' : added.join(', ')) + ': what you say goes into their chat while you keep moving.');
     } catch { /* ignore */ }
   };
-  setTimeout(ensureMods, 5000); setInterval(ensureMods, 120000);
+  try { gameMods.setActive(true); } catch { /* ignore */ } setTimeout(ensureMods, 5000); setInterval(ensureMods, 120000);
   loadSettings();
   loadKeys(); state.keys = keyStatus();
   fxm = new FirefoxModels(path.join(app.getPath('userData'), 'firefox-models'), (pair, f) => { state.fx = { pair, progress: f < 1 ? f : null }; pushState(); });
