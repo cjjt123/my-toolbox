@@ -112,7 +112,7 @@ class Asr {
    */
   async recognize({ audio, language, seg, source }) {
     const t0 = Date.now();
-    let lang = language || (seg != null ? this.segLang.get(seg) : null) || null;
+    let lang = language || (seg != null ? this.segLang.get(seg) : null) || null, doubted = null;
     // under 3 s ("hello", "no") the detector often guesses wrong: use the language of the last few longer sentences
     const recent = this.recent[source] || [];
     if (!lang && audio.length < 16000 * 3 && recent.length) lang = mostCommon(recent);
@@ -124,9 +124,10 @@ class Asr {
       // wrong language gives nonsense. So a language different from the usual one is only believed once it's heard
       // twice in a row; the first time, the usual language is used.
       const usual = recent.length >= 2 ? mostCommon(recent) : null;
-      if (lang && usual && lang !== usual) {
+      // Japanese, Chinese and Korean are never what it hears English as: believed straight away
+      if (lang && usual && lang !== usual && !SURE.has(lang)) {
         if (this.switching[source] === lang) { this.switching[source] = null; recent.length = 0; } // believed: it's the usual one now
-        else { this.switching[source] = lang; lang = usual; }
+        else { this.switching[source] = lang; doubted = lang; lang = usual; }
       } else if (source in this.switching) this.switching[source] = null;
       if (lang && recent) { // a longer sentence counts twice: it's the surer guess
         recent.push(lang); if (audio.length >= 16000 * 3) recent.push(lang);
@@ -134,6 +135,21 @@ class Asr {
       }
       if (seg != null) { this.segLang.set(seg, lang); if (this.segLang.size > 50) this.segLang.delete(this.segLang.keys().next().value); }
     }
+    // English was assumed (the sentence was too short to check, or another language was heard only once), but
+    // what came out doesn't read as English: someone really spoke another language. Check it, and recognise it again
+    // in that language so it gets translated.
+    const assumed = !language && lang === 'en' && (doubted || (seg == null || !this.segLang.has(seg)) && audio.length < 16000 * 3);
+    const first = await this.run(lang, audio, t0);
+    if (!assumed || !first || first.fallback || looksEnglish(first.text)) return first;
+    let heard = doubted;
+    if (!heard && this.ready('lid')) heard = (await this.call('lid', audio.length > 16000 * 8 ? audio.slice(0, 16000 * 8) : audio)).lang || null;
+    if (!heard || heard === 'en') return first;
+    if (seg != null) this.segLang.set(seg, heard);
+    if (recent) { recent.push(heard); while (recent.length > 8) recent.shift(); }
+    if (this.switching[source] === heard) this.switching[source] = null;
+    return (await this.run(heard, audio, t0)) || first;
+  }
+  async run(lang, audio, t0) {
     const model = modelFor(lang);
     if (!model) return { fallback: true, lang };
     if (!this.ready(model)) { this.ensure(model).catch(() => {}); return { fallback: true, lang }; }
@@ -153,4 +169,16 @@ class Asr {
   }
 }
 
-module.exports = { Asr, MODELS, modelFor, NAMES };
+// Does this read as English? (some of its words are everyday English words). Used only to catch another language
+// that was taken for English.
+const EN = new Set(('the a an and or but if so to of in on at for with from by about as is are was were be been am i you he she it we they me him her us them my your his its our their this that these those there here what who how why when where which do does did not no yes can could will would should have has had get got go going just like know think want see come really very okay ok oh yeah hey hi hello please thanks thank sorry right well all some any one two out up down over now then than too also more much my mine yours lets let im dont cant its thats whats youre were theyre gonna wanna good bad nice man guys guy dude bro fine sure wait stop look need make take give tell say said time way thing people back off again still only even because'.split(' ')));
+const SURE = new Set(['ja', 'zh', 'yue', 'ko']);
+function looksEnglish(text) {
+  const words = String(text).toLowerCase().replace(/[’']/g, '').match(/[a-z]+/g) || [];
+  const all = String(text).replace(/[\s\d\p{P}\p{S}]/gu, '');
+  if (!words.length || words.join('').length < all.length * 0.8) return false; // mostly not Latin letters
+  const hits = words.filter(w => EN.has(w)).length;
+  return words.length <= 2 ? hits >= 1 || words.length === 1 : hits / words.length >= 0.2;
+}
+
+module.exports = { Asr, looksEnglish, MODELS, modelFor, NAMES };
