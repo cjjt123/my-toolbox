@@ -112,14 +112,14 @@ class Asr {
    */
   async recognize({ audio, language, seg, source }) {
     const t0 = Date.now();
-    let lang = language || (seg != null ? this.segLang.get(seg) : null) || null, doubted = null;
+    let lang = language || (seg != null ? this.segLang.get(seg) : null) || null, doubted = null, detected = null;
     // under 3 s ("hello", "no") the detector often guesses wrong: use the language of the last few longer sentences
     const recent = this.recent[source] || [];
     if (!lang && audio.length < 16000 * 3 && recent.length) lang = mostCommon(recent);
     if (!lang) {
       if (!this.ready('lid')) { this.ensure('lid').catch(() => {}); return { fallback: true, lang: null }; }
       // the detector only needs the first few seconds
-      lang = (await this.call('lid', audio.length > 16000 * 8 ? audio.slice(0, 16000 * 8) : audio)).lang || null;
+      lang = detected = (await this.call('lid', audio.length > 16000 * 8 ? audio.slice(0, 16000 * 8) : audio)).lang || null;
       // The detector sometimes hears accented or noisy English as Hindi, Arabic, Romanian…, and translating from the
       // wrong language gives nonsense. So a language different from the usual one is only believed once it's heard
       // twice in a row; the first time, the usual language is used.
@@ -135,14 +135,14 @@ class Asr {
       }
       if (seg != null) { this.segLang.set(seg, lang); if (this.segLang.size > 50) this.segLang.delete(this.segLang.keys().next().value); }
     }
-    // English was assumed (the sentence was too short to check, or another language was heard only once), but
-    // what came out doesn't read as English: someone really spoke another language. Check it, and recognise it again
-    // in that language so it gets translated.
-    const assumed = !language && lang === 'en' && (doubted || (seg == null || !this.segLang.has(seg)) && audio.length < 16000 * 3);
+    // Taken for English (assumed, or the detector said so), but what came out doesn't read as English: someone really
+    // spoke another language. Find which (the detector, or the words themselves: Portuguese, Spanish…), and recognise
+    // it again in that language so it gets translated.
     const first = await this.run(lang, audio, t0);
-    if (!assumed || !first || first.fallback || looksEnglish(first.text)) return first;
+    if (language || lang !== 'en' || !first || first.fallback || looksEnglish(first.text)) return first;
     let heard = doubted;
-    if (!heard && this.ready('lid')) heard = (await this.call('lid', audio.length > 16000 * 8 ? audio.slice(0, 16000 * 8) : audio)).lang || null;
+    if (!heard && !detected && this.ready('lid')) heard = (await this.call('lid', audio.length > 16000 * 8 ? audio.slice(0, 16000 * 8) : audio)).lang || null;
+    if (!heard || heard === 'en') heard = guessLatin(first.text);
     if (!heard || heard === 'en') return first;
     if (seg != null) this.segLang.set(seg, heard);
     if (recent) { recent.push(heard); while (recent.length > 8) recent.shift(); }
@@ -173,11 +173,28 @@ class Asr {
 // Italian ones and words with letters English doesn't use (ã, ç, é…). Words both sides share (a, no, do, me, to…) don't
 // count. Used only to catch another language that was taken for English.
 const EN = new Set(('go come the an and or but if of in on at for with from by about is are were be been am i you he she it we they him her us them my your his its our their this that these those there here what who how why when where which does did not yes can could will would should have has had get got going just like know think want see really very okay ok oh yeah hey hi hello please thanks thank sorry right well all some any one two out up down over now then than too also more much mine yours lets im dont cant thats whats youre theyre gonna wanna good bad nice guys guy dude bro fine sure wait stop look need make take give tell said way thing people back off again still only even because'.split(' ')));
-const OTHER = new Set(('o os um uma da das dos na nas nos em eu você voce vc isso esse essa aqui ali aí cadê cade mano galera vamos bora tudo bem sim não nao muito pra para com sem mas porque obrigado oi olá ola tchau jogo mapa arma fome gente ele ela nós eles meu minha seu sua dele dela também tambem agora depois onde quem como nada mais tô tá ta né que é ' +
-  'el la los las es está esta estoy pero por qué sí hola amigo estás estas gracias aquí allí yo tú usted nosotros muy dónde donde quién quien más ' +
-  'je tu il elle nous vous ils est sont pas le les une des du et oui non merci bonjour salut avec pour dans sur ce cette qui quoi ' +
-  'ich du er sie wir ihr ist sind nicht und aber ja nein danke hallo mit für auf der ein eine wer wie wo ' +
-  'io lui lei noi voi è sono ma grazie ciao con per cosa chi dove').split(' '));
+// everyday words of the languages most often taken for English (the speech model writes them in their own spelling)
+const WORDS = {
+  pt: 'o os uma da das dos na nas nos em eu você voce vc isso esse essa aqui ali aí cadê cade mano galera vamos bora tudo bem sim não nao muito pra com sem mas porque obrigado obrigada oi olá tchau jogo mapa arma fome gente ele ela nós eles meu minha seu sua dele dela também tambem agora depois onde quem nada mais tô tá né que é então entao cara vai vou tem tenho fazer sei quer',
+  es: 'el la los las es está esta estoy pero por qué sí hola amigo estás gracias aquí allí yo tú usted nosotros muy dónde donde quién quien más vale tengo tienes hay hacer bueno',
+  fr: 'je tu il elle nous vous ils est sont pas le les une des du et oui non merci bonjour salut avec pour dans sur ce cette qui quoi suis',
+  de: 'ich du er sie wir ihr ist sind nicht und aber ja nein danke hallo mit für auf der ein eine wer wie wo bin hast',
+  it: 'io lui lei noi voi è sono ma grazie ciao con per cosa chi dove sei',
+};
+for (const k of Object.keys(WORDS)) WORDS[k] = new Set(WORDS[k].split(' '));
+const OTHER = new Set(Object.values(WORDS).flatMap(w => [...w]));
+// letters that point at one language
+const LETTERS = { pt: /[ãõ]/, es: /[ñ¿¡]/, de: /[ßäöü]/, fr: /[èùœë]/ };
+/** Which of Portuguese, Spanish, French, German, Italian a line most looks like (null: can't tell). */
+function guessLatin(text) {
+  const t = String(text).toLowerCase(), words = t.match(/\p{L}+/gu) || [];
+  let best = null, top = 0, tie = false;
+  for (const [lang, set] of Object.entries(WORDS)) {
+    const n = words.filter(w => set.has(w)).length + (LETTERS[lang]?.test(t) ? 2 : 0);
+    if (n > top) { best = lang; top = n; tie = false; } else if (n === top && n > 0) tie = true;
+  }
+  return top > 0 && !tie ? best : null;
+}
 const SURE = new Set(['ja', 'zh', 'yue', 'ko']);
 function looksEnglish(text) {
   const t = String(text).toLowerCase().replace(/[’']/g, '');
@@ -191,4 +208,4 @@ function looksEnglish(text) {
   return en > other && en / words.length >= 0.2;
 }
 
-module.exports = { Asr, looksEnglish, MODELS, modelFor, NAMES };
+module.exports = { Asr, looksEnglish, guessLatin, MODELS, modelFor, NAMES };

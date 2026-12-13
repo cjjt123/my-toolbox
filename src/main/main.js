@@ -18,7 +18,7 @@ const { VRManager } = require('./overlays');
 const { FirefoxModels } = require('./fxmodels');
 const m2m = require('./m2m');
 const { SpeechModels } = require('./speechmodels');
-const { Asr } = require('./asr');
+const { Asr, looksEnglish, guessLatin } = require('./asr');
 const { RtssCaptions } = require('./rtss');
 const { Stats } = require('./stats');
 const { GameAudio } = require('./gameaudio');
@@ -320,6 +320,9 @@ async function handleMine({ text, lang, ms }) {
 }
 async function handleOthers({ text, lang, task, ms, seg, pan }) {
   const l = settings.listen;
+  // said to be English but clearly Portuguese, Spanish… (the speech models got the language wrong): translated from that
+  const other = l.target === 'en' && lang === 'en' && !looksEnglish(text) ? guessLatin(text) : null;
+  if (other) lang = other;
   if (task === 'translate') return addFeed({ source: 'others', original: null, translated: text, ms, seg, pan, lang }); // Whisper → English
   const translated = await tr(text, lang, l.target);
   // couldn't be translated (no translator for it, or it failed): shown as heard, marked (null)
@@ -334,6 +337,8 @@ let partialBusy = false;
 async function handlePartial({ text, lang, task, seg, pan }) {
   if (!text) return;
   const target = settings.listen.target;
+  // said to be English but clearly Portuguese, Spanish…: translated from that
+  if (target === 'en' && lang === 'en' && task !== 'translate' && !looksEnglish(text)) lang = guessLatin(text) || lang;
   let shown = text, translated = task === 'translate' || lang === target;
   if (!translated) {
     if (partialBusy) return; // still translating the last update: skip this one rather than flash the other language
