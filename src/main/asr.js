@@ -169,16 +169,26 @@ class Asr {
   }
 }
 
-// Does this read as English? (some of its words are everyday English words). Used only to catch another language
-// that was taken for English.
-const EN = new Set(('the a an and or but if so to of in on at for with from by about as is are was were be been am i you he she it we they me him her us them my your his its our their this that these those there here what who how why when where which do does did not no yes can could will would should have has had get got go going just like know think want see come really very okay ok oh yeah hey hi hello please thanks thank sorry right well all some any one two out up down over now then than too also more much my mine yours lets let im dont cant its thats whats youre were theyre gonna wanna good bad nice man guys guy dude bro fine sure wait stop look need make take give tell say said time way thing people back off again still only even because'.split(' ')));
+// Does this read as English? Counts everyday English words against everyday Portuguese, Spanish, French, German and
+// Italian ones and words with letters English doesn't use (ã, ç, é…). Words both sides share (a, no, do, me, to…) don't
+// count. Used only to catch another language that was taken for English.
+const EN = new Set(('go come the an and or but if of in on at for with from by about is are were be been am i you he she it we they him her us them my your his its our their this that these those there here what who how why when where which does did not yes can could will would should have has had get got going just like know think want see really very okay ok oh yeah hey hi hello please thanks thank sorry right well all some any one two out up down over now then than too also more much mine yours lets im dont cant thats whats youre theyre gonna wanna good bad nice guys guy dude bro fine sure wait stop look need make take give tell said way thing people back off again still only even because'.split(' ')));
+const OTHER = new Set(('o os um uma da das dos na nas nos em eu você voce vc isso esse essa aqui ali aí cadê cade mano galera vamos bora tudo bem sim não nao muito pra para com sem mas porque obrigado oi olá ola tchau jogo mapa arma fome gente ele ela nós eles meu minha seu sua dele dela também tambem agora depois onde quem como nada mais tô tá ta né que é ' +
+  'el la los las es está esta estoy pero por qué sí hola amigo estás estas gracias aquí allí yo tú usted nosotros muy dónde donde quién quien más ' +
+  'je tu il elle nous vous ils est sont pas le les une des du et oui non merci bonjour salut avec pour dans sur ce cette qui quoi ' +
+  'ich du er sie wir ihr ist sind nicht und aber ja nein danke hallo mit für auf der ein eine wer wie wo ' +
+  'io lui lei noi voi è sono ma grazie ciao con per cosa chi dove').split(' '));
 const SURE = new Set(['ja', 'zh', 'yue', 'ko']);
 function looksEnglish(text) {
-  const words = String(text).toLowerCase().replace(/[’']/g, '').match(/[a-z]+/g) || [];
-  const all = String(text).replace(/[\s\d\p{P}\p{S}]/gu, '');
-  if (!words.length || words.join('').length < all.length * 0.8) return false; // mostly not Latin letters
-  const hits = words.filter(w => EN.has(w)).length;
-  return words.length <= 2 ? hits >= 1 || words.length === 1 : hits / words.length >= 0.2;
+  const t = String(text).toLowerCase().replace(/[’']/g, '');
+  const words = t.match(/\p{L}+/gu) || [];
+  if (!words.length) return false;
+  const letters = words.join(''), latin = (letters.match(/[a-z\u00c0-\u024f]/g) || []).length;
+  if (latin < letters.length * 0.8) return false; // mostly not Latin letters (Japanese, Russian…)
+  const en = words.filter(w => EN.has(w)).length;
+  const other = words.filter(w => OTHER.has(w) || /[^a-z]/.test(w)).length; // a foreign word, or one with ã, ç, é…
+  if (words.length <= 2) return other === 0; // "hello" yes, "oi" / "sim" no
+  return en > other && en / words.length >= 0.2;
 }
 
 module.exports = { Asr, looksEnglish, MODELS, modelFor, NAMES };
