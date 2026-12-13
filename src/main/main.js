@@ -210,7 +210,8 @@ const feed = [];
 // captions inside games through RivaTuner Statistics Server (rtss.js), when you switch it on
 const rtss = new RtssCaptions(s => { state.rtss = s; pushState(); });
 function addFeed(entry) {
-  if (entry.source === 'others' && (entry.translated || entry.original)) rtss.show(entry.seg, entry.translated || entry.original, true);
+  // in games only your language shows (the Conversation panel keeps the rest)
+  if (entry.source === 'others' && (entry.translated || entry.original)) { if (entry.untranslated) rtss.gone(entry.seg); else rtss.show(entry.seg, entry.translated || entry.original, true); }
   // an entry with an id (your live chatbox message) is updated in place as it grows
   const i = entry.id != null ? feed.findIndex(e => e.id === entry.id) : -1;
   entry.at = i >= 0 ? feed[i].at : Date.now();
@@ -322,7 +323,7 @@ async function handleOthers({ text, lang, task, ms, seg, pan }) {
   if (task === 'translate') return addFeed({ source: 'others', original: null, translated: text, ms, seg, pan, lang }); // Whisper → English
   const translated = await tr(text, lang, l.target);
   // couldn't be translated (no translator for it, or it failed): shown as heard, marked (null)
-  if (translated == null && lang !== l.target) return addFeed({ source: 'others', original: text, translated: text + ' (null)', ms, seg, pan, lang });
+  if (translated == null && lang !== l.target) return addFeed({ source: 'others', original: text, translated: text + ' (null)', ms, seg, pan, lang, untranslated: true });
   const same = !translated || translated.toLowerCase() === text.toLowerCase();
   addFeed({ source: 'others', original: text, translated: same ? null : translated, ms, seg, pan, lang });
 }
@@ -340,6 +341,7 @@ async function handlePartial({ text, lang, task, seg, pan }) {
     try { const out = await firefoxTranslate(text, lang, target); if (out) { shown = out; translated = true; } } catch { /* the final line will try again */ }
     partialBusy = false;
   }
+  if (!translated) return; // not in your language yet: nothing in the game until it is
   broadcast('caption', { seg, text: shown, pan, translated });
   rtss.show(seg, shown, false);
 }

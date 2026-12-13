@@ -22,12 +22,14 @@ function applySettings(s) {
   document.getElementById('c-listen').textContent = s.listen.enabled ? '👂 Listening' : '👂 Not listening';
 }
 
+// In the game only your language shows: no original words, and nothing that couldn't be translated (both stay in
+// the Conversation panel).
 function wristLine(e) {
+  if (e.untranslated) return;
   const d = document.createElement('div'); d.className = 'w ' + e.source;
   const who = document.createElement('span'); who.className = 'who'; who.textContent = e.source === 'mine' ? 'You' : 'Them';
   const t = document.createElement('span'); t.className = 't'; t.textContent = e.translated || e.original;
   d.append(who, t);
-  if (e.translated && e.original) { const o = document.createElement('div'); o.className = 'o'; o.textContent = e.original; d.append(o); }
   wl.querySelector('.empty')?.remove();
   wl.append(d);
   while (wl.children.length > 40) wl.firstChild.remove(); // kept so you can scroll back (grip or thumbstick)
@@ -83,19 +85,18 @@ tb.onCaption(c => {
 });
 function ccFinal(e) {
   if (e.seg == null) return;
+  if (e.untranslated) { ccDone.add(e.seg); return ccRemove(e.seg, false); }
   ccDone.add(e.seg); if (ccDone.size > 200) ccDone.delete(ccDone.values().next().value);
   const d = ccLine(e.seg); d.classList.remove('live');
   d.querySelector('.t').textContent = e.translated || e.original;
   d.querySelector('.o')?.remove();
-  if (settings?.listen.showOriginal && e.translated && e.original) { const o = document.createElement('span'); o.className = 'o'; o.textContent = e.original; d.append(o); }
   setTimeout(() => ccRemove(e.seg, true), 7000 + (e.translated || e.original || '').length * 60);
 }
 
 function subtitleLine(e) {
-  if (e.source !== 'others') return;
+  if (e.source !== 'others' || e.untranslated) return;
   const d = document.createElement('div'); d.className = 'line';
   const t = document.createElement('div'); t.className = 't'; t.textContent = e.translated || e.original; d.append(t);
-  if (settings?.listen.showOriginal && e.translated && e.original) { const o = document.createElement('div'); o.className = 'o'; o.textContent = e.original; d.append(o); }
   box.append(d);
   while (box.children.length > 3) box.firstChild.remove();
   const life = 6000 + (t.textContent.length * 60);
