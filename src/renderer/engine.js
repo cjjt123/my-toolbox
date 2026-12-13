@@ -72,7 +72,7 @@ async function pump() {
     if (job.cut) text = text.replace(/[.。]$/, ''); // cut mid-thought (you kept talking): not the end of a sentence
     const extra = job.source === 'others' ? { seg: job.seg, pan: job.pan, partial: !!job.partial } : {};
     if (job.source === 'mine' && !settings.mic.enabled) { /* mic switched off meanwhile */ }
-    else if (text) tb.engine.result({ source: job.source, text, lang: r.lang, task: job.task, ms: Math.round(performance.now() - t0), ...extra });
+    else if (text) tb.engine.result({ source: job.source, text, lang: r.lang || job.language, task: job.task, ms: Math.round(performance.now() - t0), ...extra });
     else if (job.source === 'others' && !job.partial) tb.engine.result({ source: 'others', text: '', ...extra }); // tells the captions the line is gone
     else if (job.source === 'mine') tb.engine.result({ source: 'mine', text: '', task: job.task });
   } catch (e) { status.whisper = 'error: ' + e.message; sendStatus(); }

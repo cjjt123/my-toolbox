@@ -319,12 +319,12 @@ async function handleMine({ text, lang, ms }) {
 }
 async function handleOthers({ text, lang, task, ms, seg, pan }) {
   const l = settings.listen;
-  if (task === 'translate') return addFeed({ source: 'others', original: null, translated: text, ms, seg, pan }); // Whisper → English
+  if (task === 'translate') return addFeed({ source: 'others', original: null, translated: text, ms, seg, pan, lang }); // Whisper → English
   const translated = await tr(text, lang, l.target);
   // couldn't be translated (no translator for it, or it failed): shown as heard, marked (null)
-  if (translated == null && lang !== l.target) return addFeed({ source: 'others', original: text, translated: text + ' (null)', ms, seg, pan });
+  if (translated == null && lang !== l.target) return addFeed({ source: 'others', original: text, translated: text + ' (null)', ms, seg, pan, lang });
   const same = !translated || translated.toLowerCase() === text.toLowerCase();
-  addFeed({ source: 'others', original: text, translated: same ? null : translated, ms, seg, pan });
+  addFeed({ source: 'others', original: text, translated: same ? null : translated, ms, seg, pan, lang });
 }
 // Closed captions: what they've said so far, while they're still talking. Translated live only by the offline
 // Firefox translator (fast, free); online translators would burn their quota, so those show the words as heard

@@ -299,6 +299,9 @@ function renderIngame() {
 }
 
 /* ---- conversation feed ---- */
+// 'es' -> 'Spanish' (in your system's language); an unknown code is shown as it is
+const langNames = (() => { try { return new Intl.DisplayNames([navigator.language, 'en'], { type: 'language' }); } catch { return null; } })();
+const langName = code => { try { return langNames?.of(code) || code; } catch { return code; } };
 const feedEl = document.getElementById('feed');
 const time = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 function addEntry(e) {
@@ -312,6 +315,7 @@ function addEntry(e) {
   const m = document.createElement('div'); m.className = 'meta';
   m.textContent = `${e.source === 'mine' ? 'You' : 'Others'} · ${time(e.at)}`;
   if (e.source === 'mine' && e.id != null) m.textContent += ` · ${(e.translated || e.original).length}/144`;
+  if (e.source === 'others' && e.lang) m.textContent += ` · heard ${langName(e.lang)}`; // the language Whisper thought it heard
   d.append(m);
   if (old) { old.replaceWith(d); return; }
   feedEl.append(d);
